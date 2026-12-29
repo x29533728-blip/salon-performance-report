@@ -1,0 +1,63 @@
+{
+  "entities": {
+    "SalonConfig": {
+      "type": "object",
+      "properties": {
+        "adminPin": { "type": "string", "maxLength": 10 },
+        "designers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "maxLength": 50 },
+              "pin": { "type": "string", "maxLength": 10 }
+            }
+          }
+        },
+        "adSources": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "ConsumptionRecord": {
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "maxLength": 20 },
+        "designer": { "type": "string", "maxLength": 50 },
+        "customer": { "type": "string", "maxLength": 100 },
+        "type": { "type": "string", "maxLength": 30 },
+        "age": { "type": "string", "maxLength": 20 },
+        "source": { "type": "string", "maxLength": 50 },
+        "services": { "type": "string", "maxLength": 200 },
+        "amount": { "type": "number" },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      }
+    },
+    "MonthlyAdMetric": {
+      "type": "object",
+      "properties": {
+        "month": { "type": "string", "maxLength": 10 },
+        "designer": { "type": "string", "maxLength": 50 },
+        "messages": { "type": "number" },
+        "spendPreTax": { "type": "number" },
+        "spendAfterTax": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      }
+    }
+  },
+  "firestore": {
+    "paths": {
+      "/artifacts/{appId}/public/data/salon_settings/main_config": {
+        "schema": "SalonConfig"
+      },
+      "/artifacts/{appId}/public/data/consumption_records/{recordId}": {
+        "schema": "ConsumptionRecord"
+      },
+      "/artifacts/{appId}/public/data/monthly_ad_metrics/{metricId}": {
+        "schema": "MonthlyAdMetric"
+      }
+    }
+  }
+}

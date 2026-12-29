@@ -1,0 +1,6 @@
+{
+  "name": "沙龍廣告約客與消費登錄系統",
+  "description": "支援設計師個人 PIN 碼登入、手機快速登錄、管理者月終廣告報表自動比對 ROAS 結算、雙分頁 Excel 匯出與即時雲端同步。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

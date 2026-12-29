@@ -1,0 +1,1615 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>沙龍廣告約客與消費登錄系統</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- 載入 Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <!-- 載入 SheetJS (xlsx) 用於解析與匯出 Excel .xlsx 檔案 -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Noto Sans TC', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#fdf8f6',
+                            100: '#f2e8e5',
+                            200: '#eaddd7',
+                            300: '#e0cec7',
+                            400: '#d2bab0',
+                            500: '#a18072',
+                            600: '#8a6a5c',
+                            700: '#725548',
+                            800: '#5c4338',
+                            900: '#48342b',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- ==========================================
+         1. 登入驗證畫面 (Login Screen)
+         ========================================== -->
+    <div id="login-screen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-brand-50 via-slate-50 to-brand-100">
+        <div class="bg-white rounded-3xl shadow-xl border border-slate-100 max-w-md w-full p-6 sm:p-8 space-y-6">
+            <div class="text-center space-y-2">
+                <div class="w-14 h-14 rounded-2xl bg-brand-600 text-white flex items-center justify-center mx-auto shadow-md">
+                    <i class="ph ph-scissors text-3xl"></i>
+                </div>
+                <h1 class="text-2xl font-bold text-slate-900">沙龍廣告約客系統</h1>
+                <p class="text-xs text-slate-500">請選擇您的身分並輸入專屬 PIN 碼登入</p>
+            </div>
+
+            <!-- 角色切換 Tabs -->
+            <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
+                <button type="button" id="tab-designer" onclick="switchLoginRole('designer')" class="py-2 text-sm font-bold rounded-lg bg-white text-brand-700 shadow-sm transition">
+                    設計師登入
+                </button>
+                <button type="button" id="tab-admin" onclick="switchLoginRole('admin')" class="py-2 text-sm font-medium rounded-lg text-slate-500 hover:text-slate-800 transition">
+                    管理者 (老闆)
+                </button>
+            </div>
+
+            <form id="login-form" class="space-y-4">
+                <!-- 設計師選擇 (僅設計師模式顯示) -->
+                <div id="login-designer-select-wrap">
+                    <label class="block text-xs font-bold text-slate-700 mb-1.5">選擇設計師名稱</label>
+                    <select id="login-designer-name" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        <!-- 動態載入設計師名單 -->
+                    </select>
+                </div>
+
+                <!-- PIN 碼輸入 -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1.5" id="login-pin-label">設計師專屬 PIN 碼 (4位數)</label>
+                    <input type="password" id="login-pin" maxlength="8" placeholder="請輸入密碼 / PIN碼" required class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm tracking-widest font-bold focus:outline-none focus:ring-2 focus:ring-brand-500">
+                </div>
+
+                <div id="login-error" class="hidden text-xs text-red-600 bg-red-50 p-2.5 rounded-lg text-center font-medium">
+                    PIN 碼錯誤，請重新輸入！
+                </div>
+
+                <button type="submit" class="w-full py-3.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl shadow-md transition flex items-center justify-center gap-2 text-sm">
+                    <i class="ph ph-sign-in text-lg"></i>
+                    <span>進入系統</span>
+                </button>
+            </form>
+
+            <!-- 快速測試入口提示 (方便預覽測試不同權限) -->
+            <div class="pt-4 border-t border-slate-100">
+                <p class="text-[11px] text-slate-400 text-center mb-2">⚡ 測試環境快速登入 (點擊自動填入)</p>
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" onclick="quickLogin('admin', '', '8888')" class="py-2 px-3 bg-slate-800 hover:bg-slate-900 text-white text-xs rounded-xl font-medium transition flex items-center justify-center gap-1">
+                        <i class="ph ph-crown text-amber-400"></i> 管理者 (PIN: 8888)
+                    </button>
+                    <button type="button" onclick="quickLogin('designer', 'Mia', '1111')" class="py-2 px-3 bg-brand-50 hover:bg-brand-100 text-brand-700 text-xs rounded-xl font-medium transition flex items-center justify-center gap-1">
+                        <i class="ph ph-user"></i> 設計師 Mia (1111)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==========================================
+         2. 主應用程式畫面 (App Container)
+         ========================================== -->
+    <div id="app-container" class="hidden flex-1 flex flex-col">
+        
+        <!-- 頂部導覽列 -->
+        <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-sm">
+                        <i class="ph ph-scissors text-2xl"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight">沙龍廣告約客與消費登錄</h1>
+                            <span id="role-badge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-brand-100 text-brand-700">設計師</span>
+                        </div>
+                        <p class="text-xs text-slate-500 flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse"></span>
+                            <span id="current-user-display">雲端即時同步中</span>
+                        </p>
+                    </div>
+                </div>
+                
+                <!-- 右側功能按鈕 (依權限動態顯示) -->
+                <div class="flex items-center gap-2">
+                    <!-- 管理者專屬：月終廣告報表上傳 (.xlsx) -->
+                    <button id="btn-ad-upload" onclick="openAdUploadModal()" class="hidden p-2 sm:px-3.5 sm:py-2 text-xs sm:text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition flex items-center gap-1.5" title="上傳月終廣告報表結算 ROAS">
+                        <i class="ph ph-upload-simple text-lg"></i>
+                        <span class="hidden md:inline">上傳月終廣告 (.xlsx)</span>
+                    </button>
+
+                    <!-- 管理者專屬：名單與 PIN 碼設定 -->
+                    <button id="btn-settings" onclick="openSettingsModal()" class="hidden p-2 sm:px-3 sm:py-2 text-xs sm:text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition flex items-center gap-1.5" title="管理設計師與廣告來源">
+                        <i class="ph ph-gear text-lg"></i>
+                        <span class="hidden md:inline">系統設定</span>
+                    </button>
+
+                    <!-- 管理者專屬：匯出 Excel (.xlsx) -->
+                    <button id="btn-export" onclick="exportToXLSX()" class="hidden p-2 sm:px-3.5 sm:py-2 text-xs sm:text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition flex items-center gap-1.5" title="匯出 Excel (.xlsx) 報表">
+                        <i class="ph ph-file-xls text-lg"></i>
+                        <span class="hidden md:inline">匯出報表</span>
+                    </button>
+
+                    <!-- 登出切換帳號 -->
+                    <button onclick="logout()" class="p-2 sm:px-3 sm:py-2 text-xs sm:text-sm font-medium text-slate-600 hover:text-red-600 bg-slate-100 hover:bg-red-50 rounded-xl transition flex items-center gap-1" title="登出">
+                        <i class="ph ph-sign-out text-lg"></i>
+                        <span class="hidden sm:inline">登出</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- 主要內容區 -->
+        <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+            
+            <!-- 月份選擇器橫幅 (全域結算月份控制) -->
+            <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2">
+                    <i class="ph ph-calendar-blank text-brand-600 text-xl"></i>
+                    <span class="text-sm font-bold text-slate-800">結算與檢視月份：</span>
+                    <input type="month" id="global-month-picker" class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <button onclick="setMonthToAll()" id="btn-all-months" class="px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition">
+                        檢視全部歷史
+                    </button>
+                </div>
+
+                <!-- 管理者專屬額外篩選 -->
+                <div id="admin-extra-filters" class="hidden flex flex-wrap items-center gap-2">
+                    <select id="filter-designer" class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        <option value="all">所有設計師</option>
+                    </select>
+                    <select id="filter-age" class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        <option value="all">所有年齡層</option>
+                        <option value="18歲以下">18歲以下</option>
+                        <option value="18-24歲">18-24歲</option>
+                        <option value="25-34歲">25-34歲</option>
+                        <option value="35-44歲">35-44歲</option>
+                        <option value="45歲以上">45歲以上</option>
+                    </select>
+                    <select id="filter-source" class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        <option value="all">所有廣告來源</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- 頂部 KPI 統計卡片 (含廣告花費稅後與 ROAS) -->
+            <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <!-- 1. 總業績 -->
+                <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                    <div class="flex items-center justify-between text-slate-500 mb-2">
+                        <span class="text-xs sm:text-sm font-medium" id="kpi-rev-title">本月總業績</span>
+                        <div class="w-8 h-8 rounded-lg bg-brand-50 text-brand-600 flex items-center justify-center">
+                            <i class="ph ph-currency-dollar text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="text-xl sm:text-2xl lg:text-3xl font-bold text-slate-900" id="stat-total-revenue">$0</div>
+                    <div class="text-xs text-slate-500 mt-1" id="stat-ad-revenue-sub">廣告客業績: $0 (0 筆)</div>
+                </div>
+
+                <!-- 2. 來客數與私訊轉換 -->
+                <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                    <div class="flex items-center justify-between text-slate-500 mb-2">
+                        <span class="text-xs sm:text-sm font-medium">來客數 / 客單價</span>
+                        <div class="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                            <i class="ph ph-users text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="text-xl sm:text-2xl lg:text-3xl font-bold text-slate-900" id="stat-total-customers">0 <span class="text-sm font-normal text-slate-500">位</span></div>
+                    <div class="text-xs text-emerald-600 font-medium mt-1" id="stat-avg-ticket">平均客單價: $0</div>
+                </div>
+
+                <!-- 3. 廣告私訊數與成本 (月底上傳報表後顯示) -->
+                <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                    <div class="flex items-center justify-between text-slate-500 mb-2">
+                        <span class="text-xs sm:text-sm font-medium">廣告私訊與成本</span>
+                        <div class="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center">
+                            <i class="ph ph-chat-circle-dots text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="text-xl sm:text-2xl lg:text-3xl font-bold text-slate-900" id="stat-ad-messages">- <span class="text-sm font-normal text-slate-500">則</span></div>
+                    <div class="text-xs text-slate-500 mt-1" id="stat-cost-per-msg">單則私訊成本: 尚未結算</div>
+                </div>
+
+                <!-- 4. 稅後廣告花費與 ROAS 投報率 -->
+                <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between relative overflow-hidden">
+                    <div class="flex items-center justify-between text-slate-500 mb-2">
+                        <span class="text-xs sm:text-sm font-medium">廣告投報率 (ROAS)</span>
+                        <div class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+                            <i class="ph ph-chart-line-up text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="text-xl sm:text-2xl lg:text-3xl font-bold text-indigo-600" id="stat-roas">-</div>
+                    <div class="text-xs text-slate-500 mt-1" id="stat-ad-spend">稅後花費(×1.05): $0</div>
+                </div>
+            </section>
+
+            <!-- 主體雙欄佈局：左側快速登錄表單 / 右側統計分析與明細 -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                
+                <!-- 左側：消費登錄表單 (佔 4 欄) -->
+                <section class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="bg-brand-600 px-5 py-4 text-white flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <i class="ph ph-plus-circle text-xl"></i>
+                            <h2 class="font-bold text-base">新增消費與約客登錄</h2>
+                        </div>
+                        <span class="text-xs bg-brand-700 px-2.5 py-1 rounded-full text-brand-100" id="form-designer-badge">設計師本人</span>
+                    </div>
+
+                    <form id="record-form" class="p-5 space-y-4">
+                        <!-- 消費日期與設計師 -->
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">消費日期 *</label>
+                                <input type="date" id="input-date" required class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">負責設計師 *</label>
+                                <select id="input-designer" required class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:opacity-75 disabled:bg-slate-100 transition">
+                                    <!-- 設計師登入時鎖定本人，管理者可選全部 -->
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- 客戶名稱與客戶屬性 -->
+                        <div class="grid grid-cols-12 gap-3">
+                            <div class="col-span-7">
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">客戶姓名 / IG帳號 *</label>
+                                <input type="text" id="input-customer" placeholder="例如：林小姐 / @yuyu" required class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition">
+                            </div>
+                            <div class="col-span-5">
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">客戶屬性 *</label>
+                                <select id="input-type" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition">
+                                    <option value="廣告新客">✨ 廣告新客</option>
+                                    <option value="廣告回流">🔄 廣告回流</option>
+                                    <option value="指定舊客">💎 指定舊客</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- 客戶年齡區間 (新增需求：取代付款方式) -->
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1.5">客戶年齡區間 *</label>
+                            <div class="grid grid-cols-5 gap-1.5" id="age-radio-group">
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="customer-age" value="18歲以下" class="peer sr-only">
+                                    <div class="text-center py-2 px-1 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-600 peer-checked:bg-brand-600 peer-checked:text-white peer-checked:border-brand-600 transition">18以下</div>
+                                </label>
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="customer-age" value="18-24歲" class="peer sr-only">
+                                    <div class="text-center py-2 px-1 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-600 peer-checked:bg-brand-600 peer-checked:text-white peer-checked:border-brand-600 transition">18-24</div>
+                                </label>
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="customer-age" value="25-34歲" class="peer sr-only" checked>
+                                    <div class="text-center py-2 px-1 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-600 peer-checked:bg-brand-600 peer-checked:text-white peer-checked:border-brand-600 transition">25-34</div>
+                                </label>
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="customer-age" value="35-44歲" class="peer sr-only">
+                                    <div class="text-center py-2 px-1 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-600 peer-checked:bg-brand-600 peer-checked:text-white peer-checked:border-brand-600 transition">35-44</div>
+                                </label>
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="customer-age" value="45歲以上" class="peer sr-only">
+                                    <div class="text-center py-2 px-1 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-600 peer-checked:bg-brand-600 peer-checked:text-white peer-checked:border-brand-600 transition">45以上</div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- 廣告約客來源 -->
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">廣告約客來源 *</label>
+                            <select id="input-source" required class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition">
+                                <!-- 動態填入廣告來源 -->
+                            </select>
+                        </div>
+
+                        <!-- 消費項目 (可多選快速標籤) -->
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1.5">消費項目 (可複選) *</label>
+                            <div class="flex flex-wrap gap-1.5" id="service-tags">
+                                <button type="button" data-service="剪髮" class="service-tag px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 transition">剪髮</button>
+                                <button type="button" data-service="染髮" class="service-tag px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 transition">染髮</button>
+                                <button type="button" data-service="燙髮" class="service-tag px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 transition">燙髮</button>
+                                <button type="button" data-service="護髮" class="service-tag px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 transition">護髮</button>
+                                <button type="button" data-service="頭皮養護" class="service-tag px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 transition">頭皮養護</button>
+                                <button type="button" data-service="購買髮品" class="service-tag px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 transition">購買髮品</button>
+                            </div>
+                            <input type="text" id="input-services" placeholder="點選上方標籤或自行輸入..." required class="mt-2 w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition">
+                        </div>
+
+                        <!-- 實收金額 (已移除付款方式) -->
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">實收金額 (NT$) *</label>
+                            <div class="relative">
+                                <span class="absolute left-3.5 top-2.5 text-slate-400 font-bold">$</span>
+                                <input type="number" id="input-amount" min="0" step="1" placeholder="請輸入實收金額" required class="w-full pl-8 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-base font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition">
+                            </div>
+                        </div>
+
+                        <!-- 備註 -->
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">備註說明 (選填)</label>
+                            <input type="text" id="input-note" placeholder="例如：IG私訊預約優惠、加購護髮..." class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition">
+                        </div>
+
+                        <!-- 送出按鈕 -->
+                        <button type="submit" class="w-full py-3.5 px-4 bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white font-bold rounded-xl shadow-sm transition flex items-center justify-center gap-2 text-sm">
+                            <i class="ph ph-check-circle text-lg"></i>
+                            確認登錄消費紀錄
+                        </button>
+                    </form>
+                </section>
+
+                <!-- 右側：數據看板與消費明細 (佔 8 欄) -->
+                <section class="lg:col-span-8 space-y-6">
+                    
+                    <!-- 【管理者專屬】設計師廣告投報率 (ROAS) 結算總表 -->
+                    <div id="admin-roas-card" class="hidden bg-white rounded-2xl border border-indigo-100 shadow-sm overflow-hidden">
+                        <div class="px-5 py-4 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <i class="ph ph-chart-bar text-xl"></i>
+                                <h3 class="font-bold text-base">設計師廣告成效與 ROAS 結算表</h3>
+                            </div>
+                            <span class="text-xs bg-indigo-800/70 px-2.5 py-1 rounded-full text-indigo-100" id="roas-month-label">2026-11 結算</span>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-50 text-slate-500 text-xs border-b border-slate-200">
+                                        <th class="py-3 px-4 font-semibold">設計師</th>
+                                        <th class="py-3 px-4 font-semibold text-right">廣告私訊數</th>
+                                        <th class="py-3 px-4 font-semibold text-right">私訊成本</th>
+                                        <th class="py-3 px-4 font-semibold text-right">稅後廣告費 (×1.05)</th>
+                                        <th class="py-3 px-4 font-semibold text-right">廣告約客業績</th>
+                                        <th class="py-3 px-4 font-semibold text-right">私訊轉換率</th>
+                                        <th class="py-3 px-4 font-semibold text-right">投報率 (ROAS)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="roas-table-body" class="divide-y divide-slate-100 text-sm">
+                                    <!-- 動態填入設計師 ROAS 結算 -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- 【管理者專屬】年齡層分佈 & 廣告來源排行 -->
+                    <div id="admin-charts-grid" class="hidden grid-cols-1 md:grid-cols-2 gap-4">
+                        <!-- 年齡層客群分析 -->
+                        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                            <div class="flex items-center justify-between mb-4">
+                                <h3 class="font-bold text-slate-800 text-sm flex items-center gap-1.5">
+                                    <i class="ph ph-user-focus text-brand-600 text-lg"></i>
+                                    客群年齡層分佈統計
+                                </h3>
+                                <span class="text-xs text-slate-400">人數 / 佔比</span>
+                            </div>
+                            <div id="age-stats-list" class="space-y-3">
+                                <!-- 動態產生年齡層統計條 -->
+                            </div>
+                        </div>
+
+                        <!-- 廣告渠道成效分析 -->
+                        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                            <div class="flex items-center justify-between mb-4">
+                                <h3 class="font-bold text-slate-800 text-sm flex items-center gap-1.5">
+                                    <i class="ph ph-megaphone text-blue-500 text-lg"></i>
+                                    廣告約客來源業績
+                                </h3>
+                                <span class="text-xs text-slate-400">來客數 / 總業績</span>
+                            </div>
+                            <div id="source-stats-list" class="space-y-3 max-h-56 overflow-y-auto pr-1">
+                                <!-- 動態產生廣告來源統計條 -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 消費登錄明細表格 (設計師僅見本人，管理者可見全店) -->
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <h3 class="font-bold text-slate-800 text-base" id="table-title">我的消費登錄明細</h3>
+                                <span id="record-count-badge" class="text-xs font-semibold bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full">0 筆</span>
+                            </div>
+                            <div class="relative w-full sm:w-56">
+                                <i class="ph ph-magnifying-glass absolute left-3 top-2.5 text-slate-400"></i>
+                                <input type="text" id="search-input" placeholder="搜尋客戶、項目或備註..." class="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-brand-500">
+                            </div>
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-50/80 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-200">
+                                        <th class="py-3 px-4 font-semibold">日期</th>
+                                        <th class="py-3 px-4 font-semibold col-designer">設計師</th>
+                                        <th class="py-3 px-4 font-semibold">客戶 / 年齡 / 屬性</th>
+                                        <th class="py-3 px-4 font-semibold">廣告來源</th>
+                                        <th class="py-3 px-4 font-semibold">消費項目</th>
+                                        <th class="py-3 px-4 font-semibold text-right">實收金額</th>
+                                        <th class="py-3 px-4 font-semibold text-center">操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="records-table-body" class="divide-y divide-slate-100 text-sm">
+                                    <!-- 動態填入紀錄 -->
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- 無資料空狀態 -->
+                        <div id="empty-state" class="hidden py-12 px-4 text-center">
+                            <div class="w-14 h-14 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                                <i class="ph ph-clipboard-text text-2xl"></i>
+                            </div>
+                            <p class="text-slate-600 font-medium text-sm">目前沒有符合條件的消費紀錄</p>
+                            <p class="text-slate-400 text-xs mt-1">請從左側表單新增消費登錄，數據將即時同步更新。</p>
+                        </div>
+                    </div>
+
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <!-- ==========================================
+         3. 管理者專用：月終廣告報表上傳 (.xlsx) Modal
+         ========================================== -->
+    <div id="ad-upload-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-2xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="px-6 py-4 bg-indigo-600 text-white flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i class="ph ph-file-xls text-2xl"></i>
+                    <div>
+                        <h3 class="font-bold text-base">上傳月終廣告數據報表 (.xlsx)</h3>
+                        <p class="text-xs text-indigo-200">自動抓取廣告名稱中的設計師關鍵字，並計算稅後金額 (×1.05) 與 ROAS</p>
+                    </div>
+                </div>
+                <button onclick="closeAdUploadModal()" class="text-indigo-200 hover:text-white transition">
+                    <i class="ph ph-x text-xl"></i>
+                </button>
+            </div>
+
+            <div class="p-6 space-y-5 overflow-y-auto flex-1">
+                <!-- 步驟一：選擇結算月份與上傳檔案 -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1.5">1. 指定歸屬結算月份 *</label>
+                        <input type="month" id="upload-target-month" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1.5">2. 選擇廣告報表 (.xlsx) *</label>
+                        <input type="file" id="xlsx-file-input" accept=".xlsx, .xls" class="w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer border border-slate-200 rounded-xl p-1">
+                    </div>
+                </div>
+
+                <!-- 下載範例 .xlsx 按鈕 (方便測試關鍵字自動抓取) -->
+                <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <div class="text-xs text-slate-600">
+                        <span class="font-bold text-slate-800">💡 關鍵字自動歸戶規則：</span>
+                        系統會自動比對報表「廣告名稱」是否包含設計師名字（如 <code class="bg-white px-1 py-0.5 rounded border">Mia</code>、<code class="bg-white px-1 py-0.5 rounded border">Kevin</code>）。
+                    </div>
+                    <button type="button" onclick="downloadSampleAdXlsx()" class="text-xs font-bold text-indigo-600 hover:text-indigo-800 underline flex items-center gap-1">
+                        <i class="ph ph-download-simple"></i> 下載測試用廣告報表.xlsx
+                    </button>
+                </div>
+
+                <!-- 步驟二：解析結果預覽表 -->
+                <div id="upload-preview-section" class="hidden space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h4 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                            <i class="ph ph-check-circle text-emerald-500 text-lg"></i>
+                            解析結果預覽 (已自動 ×1.05 營業稅)
+                        </h4>
+                        <span id="upload-unmatched-badge" class="hidden text-xs bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full font-medium"></span>
+                    </div>
+
+                    <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                        <table class="w-full text-left border-collapse text-xs">
+                            <thead>
+                                <tr class="bg-slate-100 text-slate-600 border-b border-slate-200">
+                                    <th class="py-2.5 px-3 font-bold">歸屬設計師</th>
+                                    <th class="py-2.5 px-3 font-bold text-right">廣告私訊數</th>
+                                    <th class="py-2.5 px-3 font-bold text-right">稅前花費</th>
+                                    <th class="py-2.5 px-3 font-bold text-right text-indigo-700">稅後花費 (×1.05)</th>
+                                    <th class="py-2.5 px-3 font-bold text-right">平均私訊成本</th>
+                                </tr>
+                            </thead>
+                            <tbody id="upload-preview-tbody" class="divide-y divide-slate-100">
+                                <!-- 動態預覽解析結果 -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+                <button type="button" onclick="closeAdUploadModal()" class="px-4 py-2 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-sm font-medium rounded-xl transition">取消</button>
+                <button type="button" id="btn-confirm-ad-import" disabled onclick="confirmAdImport()" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-sm font-bold rounded-xl shadow-sm transition flex items-center gap-1.5">
+                    <i class="ph ph-cloud-arrow-up text-lg"></i>
+                    確認寫入並結算當月數據
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==========================================
+         4. 管理者專用：系統與名單設定 Modal
+         ========================================== -->
+    <div id="settings-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+            <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+                <h3 class="font-bold text-base flex items-center gap-2">
+                    <i class="ph ph-sliders text-lg"></i>
+                    管理設計師帳號 (PIN碼) 與廣告來源
+                </h3>
+                <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-white transition">
+                    <i class="ph ph-x text-xl"></i>
+                </button>
+            </div>
+            
+            <div class="p-6 space-y-6 overflow-y-auto">
+                <!-- 設計師帳號與 PIN 碼管理 -->
+                <div>
+                    <label class="block text-sm font-bold text-slate-800 mb-1">設計師名單與專屬登入 PIN 碼</label>
+                    <p class="text-xs text-slate-500 mb-3">設計師名稱同時作為月底上傳廣告報表時的「自動比對關鍵字」。</p>
+                    <div class="flex gap-2 mb-3">
+                        <input type="text" id="new-designer-name" placeholder="設計師名稱 (如: Anna)" class="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        <input type="text" id="new-designer-pin" maxlength="6" placeholder="4位PIN碼" class="w-28 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm text-center font-bold focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        <button type="button" onclick="addDesignerAccount()" class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold rounded-xl transition">新增</button>
+                    </div>
+                    <div id="settings-designers-list" class="space-y-2 max-h-48 overflow-y-auto pr-1">
+                        <!-- 動態產生設計師與 PIN 碼列表 -->
+                    </div>
+                </div>
+
+                <hr class="border-slate-100">
+
+                <!-- 廣告約客來源管理 -->
+                <div>
+                    <label class="block text-sm font-bold text-slate-800 mb-2">廣告約客來源選項</label>
+                    <div class="flex gap-2 mb-3">
+                        <input type="text" id="new-source-input" placeholder="例如：Threads、小紅書、IG廣告..." class="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        <button type="button" onclick="addSource()" class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold rounded-xl transition">新增</button>
+                    </div>
+                    <div id="settings-sources-list" class="flex flex-wrap gap-2">
+                        <!-- 動態產生廣告來源標籤 -->
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end">
+                <button type="button" onclick="closeSettingsModal()" class="px-5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-sm font-bold rounded-xl transition">完成並儲存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 自訂刪除確認 Modal -->
+    <div id="delete-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl text-center">
+            <div class="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto mb-3">
+                <i class="ph ph-trash text-2xl"></i>
+            </div>
+            <h3 class="font-bold text-slate-900 text-base mb-1">確定要刪除這筆紀錄嗎？</h3>
+            <p class="text-xs text-slate-500 mb-5">刪除後數據將同步從雲端移除並重新計算統計。</p>
+            <div class="flex gap-3">
+                <button onclick="closeDeleteModal()" class="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition">取消</button>
+                <button id="confirm-delete-btn" class="flex-1 py-2.5 bg-red-600 hover:bg-red-700 text-white text-sm font-bold rounded-xl transition">確定刪除</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 提示訊息 Toast -->
+    <div id="toast" class="fixed bottom-5 right-5 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 transform translate-y-20 opacity-0 transition-all duration-300 z-50">
+        <i id="toast-icon" class="ph ph-check-circle text-emerald-400 text-lg"></i>
+        <span id="toast-message">操作成功</span>
+    </div>
+
+    <!-- ==========================================
+         5. Firebase 雲端資料庫與系統邏輯 (Module)
+         ========================================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, addDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // 全域狀態變數
+        let db = null;
+        let auth = null;
+        let appId = typeof __app_id !== 'undefined' ? __app_id : 'salon-ad-tracker-default';
+        let isCloudReady = false;
+
+        // 系統預設設定 (若雲端尚未初始化則使用並自動寫入雲端)
+        let appConfig = {
+            adminPin: '8888',
+            designers: [
+                { name: 'Mia', pin: '1111' },
+                { name: 'Kevin', pin: '2222' },
+                { name: 'Chloe', pin: '3333' },
+                { name: 'Leo', pin: '4444' }
+            ],
+            adSources: [
+                'IG 廣告投放',
+                'FB 粉專廣告',
+                'Google 商家/搜尋',
+                'Threads 脆貼文',
+                'LINE 官方帳號推播',
+                '網紅/KOL 互惠'
+            ]
+        };
+
+        // 消費紀錄列表 & 月終廣告數據列表
+        let allRecords = [];
+        let monthlyAdMetrics = []; // 結構: { id: '2026-11_Mia', month: '2026-11', designer: 'Mia', messages: 45, spendPreTax: 6000, spendAfterTax: 6300 }
+
+        // 當前登入使用者狀態
+        let currentUser = null; // { role: 'admin' | 'designer', name: '管理者' | 'Mia' }
+        let selectedLoginRole = 'designer';
+        let parsedUploadPreview = []; // 暫存解析後的 Excel 廣告數據
+        let recordToDeleteId = null;
+
+        // 取得當前月份 YYYY-MM 與今日日期 YYYY-MM-DD
+        const getTodayStr = (offsetDays = 0) => {
+            const d = new Date();
+            d.setDate(d.getDate() + offsetDays);
+            return d.toISOString().split('T')[0];
+        };
+        const currentMonthStr = getTodayStr(0).slice(0, 7);
+
+        // ==========================================
+        // 初始化 Firebase 與即時同步監聽
+        // ==========================================
+        async function initCloudSystem() {
+            try {
+                if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                    const firebaseConfig = JSON.parse(__firebase_config);
+                    const app = initializeApp(firebaseConfig);
+                    db = getFirestore(app);
+                    auth = getAuth(app);
+
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                    isCloudReady = true;
+                    setupFirestoreListeners();
+                } else {
+                    // 若環境無提供 Firebase Config，啟用本機記憶體模擬模式並載入範例資料
+                    loadInitialDemoData();
+                    updateLoginDesignerOptions();
+                }
+            } catch (err) {
+                console.error("Cloud init fallback:", err);
+                loadInitialDemoData();
+                updateLoginDesignerOptions();
+            }
+        }
+
+        // 設定 Firestore 即時監聽 (嚴格遵守 Rule 1 & Rule 2)
+        function setupFirestoreListeners() {
+            if (!db || !auth.currentUser) return;
+
+            // 1. 監聽系統設定 (設計師名單、PIN碼、廣告來源)
+            const configDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'salon_settings', 'main_config');
+            onSnapshot(configDocRef, async (snap) => {
+                if (snap.exists()) {
+                    appConfig = { ...appConfig, ...snap.data() };
+                } else {
+                    // 首次啟動寫入預設設定
+                    await setDoc(configDocRef, appConfig);
+                }
+                updateLoginDesignerOptions();
+                if (currentUser) {
+                    populateAppDropdowns();
+                    renderAll();
+                }
+            }, (err) => console.error("Config sync error:", err));
+
+            // 2. 監聽所有消費登錄紀錄 (前端依角色權限嚴格過濾)
+            const recordsColRef = collection(db, 'artifacts', appId, 'public', 'data', 'consumption_records');
+            onSnapshot(recordsColRef, async (snapshot) => {
+                if (snapshot.empty && allRecords.length === 0) {
+                    // 若資料庫全空，自動寫入幾筆測試範例方便初次體驗
+                    await seedInitialRecordsToCloud();
+                    return;
+                }
+                allRecords = [];
+                snapshot.forEach(docSnap => {
+                    allRecords.push({ id: docSnap.id, ...docSnap.data() });
+                });
+                // 依日期由新到舊排序
+                allRecords.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+                if (currentUser) renderAll();
+            }, (err) => console.error("Records sync error:", err));
+
+            // 3. 監聽月終廣告數據結算紀錄
+            const adMetricsColRef = collection(db, 'artifacts', appId, 'public', 'data', 'monthly_ad_metrics');
+            onSnapshot(adMetricsColRef, (snapshot) => {
+                monthlyAdMetrics = [];
+                snapshot.forEach(docSnap => {
+                    monthlyAdMetrics.push({ id: docSnap.id, ...docSnap.data() });
+                });
+                if (currentUser) renderAll();
+            }, (err) => console.error("Ad metrics sync error:", err));
+        }
+
+        // 寫入初始範例資料到雲端
+        async function seedInitialRecordsToCloud() {
+            const samples = [
+                { date: getTodayStr(0), designer: 'Mia', customer: '林小姐 (@lin_yuyu)', type: '廣告新客', age: '25-34歲', source: 'IG 廣告投放', services: '染髮, 護髮', amount: 4500, note: 'IG霧感奶茶色廣告約客' },
+                { date: getTodayStr(-1), designer: 'Kevin', customer: '張先生', type: '廣告新客', age: '25-34歲', source: 'Google 商家/搜尋', services: '剪髮, 頭皮養護', amount: 1800, note: '搜尋附近男仕剪髮預約' },
+                { date: getTodayStr(-2), designer: 'Chloe', customer: '王小姐', type: '廣告新客', age: '18-24歲', source: 'Threads 脆貼文', services: '燙髮, 護髮', amount: 5200, note: '脆上法式慵懶捲作品私訊' },
+                { date: getTodayStr(-3), designer: 'Mia', customer: '陳小姐', type: '廣告回流', age: '35-44歲', source: 'IG 廣告投放', services: '染髮, 購買髮品', amount: 3900, note: '廣告回流補染髮根' }
+            ];
+            for (const item of samples) {
+                await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'consumption_records'), item);
+            }
+        }
+
+        function loadInitialDemoData() {
+            allRecords = [
+                { id: 'd1', date: getTodayStr(0), designer: 'Mia', customer: '林小姐 (@lin_yuyu)', type: '廣告新客', age: '25-34歲', source: 'IG 廣告投放', services: '染髮, 護髮', amount: 4500, note: 'IG霧感奶茶色廣告約客' },
+                { id: 'd2', date: getTodayStr(-1), designer: 'Kevin', customer: '張先生', type: '廣告新客', age: '25-34歲', source: 'Google 商家/搜尋', services: '剪髮, 頭皮養護', amount: 1800, note: '搜尋附近男仕剪髮預約' },
+                { id: 'd3', date: getTodayStr(-2), designer: 'Chloe', customer: '王小姐', type: '廣告新客', age: '18-24歲', source: 'Threads 脆貼文', services: '燙髮, 護髮', amount: 5200, note: '脆上法式慵懶捲作品私訊' },
+                { id: 'd4', date: getTodayStr(-3), designer: 'Mia', customer: '陳小姐', type: '廣告回流', age: '35-44歲', source: 'IG 廣告投放', services: '染髮, 購買髮品', amount: 3900, note: '廣告回流補染髮根' }
+            ];
+        }
+
+        // ==========================================
+        // 登入與權限控制邏輯 (RBAC)
+        // ==========================================
+        window.switchLoginRole = (role) => {
+            selectedLoginRole = role;
+            const tabDesigner = document.getElementById('tab-designer');
+            const tabAdmin = document.getElementById('tab-admin');
+            const designerWrap = document.getElementById('login-designer-select-wrap');
+            const pinLabel = document.getElementById('login-pin-label');
+            document.getElementById('login-error').classList.add('hidden');
+
+            if (role === 'designer') {
+                tabDesigner.className = 'py-2 text-sm font-bold rounded-lg bg-white text-brand-700 shadow-sm transition';
+                tabAdmin.className = 'py-2 text-sm font-medium rounded-lg text-slate-500 hover:text-slate-800 transition';
+                designerWrap.classList.remove('hidden');
+                pinLabel.textContent = '設計師專屬 PIN 碼 (4位數)';
+            } else {
+                tabAdmin.className = 'py-2 text-sm font-bold rounded-lg bg-white text-slate-900 shadow-sm transition';
+                tabDesigner.className = 'py-2 text-sm font-medium rounded-lg text-slate-500 hover:text-slate-800 transition';
+                designerWrap.classList.add('hidden');
+                pinLabel.textContent = '管理者最高權限密碼';
+            }
+        };
+
+        function updateLoginDesignerOptions() {
+            const select = document.getElementById('login-designer-name');
+            select.innerHTML = appConfig.designers.map(d => `<option value="${d.name}">${d.name}</option>`).join('');
+        }
+
+        window.quickLogin = (role, name, pin) => {
+            switchLoginRole(role);
+            if (role === 'designer') {
+                document.getElementById('login-designer-name').value = name;
+            }
+            document.getElementById('login-pin').value = pin;
+            document.getElementById('login-form').dispatchEvent(new Event('submit'));
+        };
+
+        document.getElementById('login-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const pin = document.getElementById('login-pin').value.trim();
+            const errorEl = document.getElementById('login-error');
+
+            if (selectedLoginRole === 'admin') {
+                if (pin === appConfig.adminPin) {
+                    currentUser = { role: 'admin', name: '管理者' };
+                    enterApp();
+                } else {
+                    errorEl.classList.remove('hidden');
+                }
+            } else {
+                const selectedName = document.getElementById('login-designer-name').value;
+                const designerObj = appConfig.designers.find(d => d.name === selectedName);
+                if (designerObj && designerObj.pin === pin) {
+                    currentUser = { role: 'designer', name: designerObj.name };
+                    enterApp();
+                } else {
+                    errorEl.classList.remove('hidden');
+                }
+            }
+        });
+
+        function enterApp() {
+            document.getElementById('login-screen').classList.add('hidden');
+            document.getElementById('app-container').classList.remove('hidden');
+            document.getElementById('login-pin').value = '';
+            document.getElementById('login-error').classList.add('hidden');
+
+            // 初始化日期與月份選擇器
+            document.getElementById('input-date').value = getTodayStr(0);
+            document.getElementById('global-month-picker').value = currentMonthStr;
+
+            const isAdmin = currentUser.role === 'admin';
+            
+            // 更新頂部角色顯示
+            const roleBadge = document.getElementById('role-badge');
+            roleBadge.textContent = isAdmin ? '👑 管理者模式' : `✂️ 設計師：${currentUser.name}`;
+            roleBadge.className = isAdmin 
+                ? 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-900 text-amber-400' 
+                : 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-brand-100 text-brand-700';
+
+            document.getElementById('current-user-display').textContent = isAdmin 
+                ? '全店數據總覽 · 雲端即時同步中' 
+                : `僅顯示 ${currentUser.name} 個人業績 · 雲端即時同步中`;
+
+            // 切換管理者專屬按鈕與區塊顯示
+            document.getElementById('btn-ad-upload').classList.toggle('hidden', !isAdmin);
+            document.getElementById('btn-settings').classList.toggle('hidden', !isAdmin);
+            document.getElementById('btn-export').classList.toggle('hidden', !isAdmin);
+            document.getElementById('admin-extra-filters').classList.toggle('hidden', !isAdmin);
+            document.getElementById('admin-roas-card').classList.toggle('hidden', !isAdmin);
+            
+            const chartsGrid = document.getElementById('admin-charts-grid');
+            if (isAdmin) {
+                chartsGrid.classList.remove('hidden');
+                chartsGrid.classList.add('grid');
+            } else {
+                chartsGrid.classList.add('hidden');
+                chartsGrid.classList.remove('grid');
+            }
+
+            // 調整表單與表格標題
+            document.getElementById('form-designer-badge').textContent = isAdmin ? '代客/指定登錄' : `鎖定：${currentUser.name}`;
+            document.getElementById('table-title').textContent = isAdmin ? '全店消費登錄明細表' : `${currentUser.name} 的消費登錄明細`;
+
+            populateAppDropdowns();
+            renderAll();
+        }
+
+        window.logout = () => {
+            currentUser = null;
+            document.getElementById('app-container').classList.add('hidden');
+            document.getElementById('login-screen').classList.remove('hidden');
+        };
+
+        function populateAppDropdowns() {
+            const inputDesigner = document.getElementById('input-designer');
+            const filterDesigner = document.getElementById('filter-designer');
+            
+            inputDesigner.innerHTML = appConfig.designers.map(d => `<option value="${d.name}">${d.name}</option>`).join('');
+            
+            if (currentUser.role === 'designer') {
+                // 設計師登入後強制鎖定本人，防止誤登他人
+                inputDesigner.value = currentUser.name;
+                inputDesigner.disabled = true;
+            } else {
+                inputDesigner.disabled = false;
+            }
+
+            filterDesigner.innerHTML = `<option value="all">所有設計師</option>` + 
+                appConfig.designers.map(d => `<option value="${d.name}">${d.name}</option>`).join('');
+
+            const inputSource = document.getElementById('input-source');
+            const filterSource = document.getElementById('filter-source');
+            inputSource.innerHTML = appConfig.adSources.map(s => `<option value="${s}">${s}</option>`).join('');
+            filterSource.innerHTML = `<option value="all">所有廣告來源</option>` + 
+                appConfig.adSources.map(s => `<option value="${s}">${s}</option>`).join('');
+        }
+
+        // ==========================================
+        // 消費項目快速標籤 & 表單送出
+        // ==========================================
+        document.querySelectorAll('.service-tag').forEach(tag => {
+            tag.addEventListener('click', () => {
+                const serviceName = tag.dataset.service;
+                const servicesInput = document.getElementById('input-services');
+                let currentList = servicesInput.value.split(/[,，、]/).map(s => s.trim()).filter(Boolean);
+
+                if (currentList.includes(serviceName)) {
+                    currentList = currentList.filter(s => s !== serviceName);
+                    tag.classList.remove('bg-brand-600', 'text-white', 'border-brand-600');
+                    tag.classList.add('bg-slate-50', 'text-slate-600', 'border-slate-200');
+                } else {
+                    currentList.push(serviceName);
+                    tag.classList.remove('bg-slate-50', 'text-slate-600', 'border-slate-200');
+                    tag.classList.add('bg-brand-600', 'text-white', 'border-brand-600');
+                }
+                servicesInput.value = currentList.join(', ');
+            });
+        });
+
+        document.getElementById('record-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!currentUser) return;
+
+            const designer = currentUser.role === 'designer' ? currentUser.name : document.getElementById('input-designer').value;
+            const date = document.getElementById('input-date').value;
+            const customer = document.getElementById('input-customer').value.trim();
+            const type = document.getElementById('input-type').value;
+            const age = document.querySelector('input[name="customer-age"]:checked').value;
+            const source = document.getElementById('input-source').value;
+            const services = document.getElementById('input-services').value.trim();
+            const amount = parseInt(document.getElementById('input-amount').value, 10) || 0;
+            const note = document.getElementById('input-note').value.trim();
+
+            const newRecord = {
+                date,
+                designer,
+                customer,
+                type,
+                age,
+                source,
+                services,
+                amount,
+                note,
+                createdAt: new Date().toISOString()
+            };
+
+            try {
+                if (isCloudReady && db && auth.currentUser) {
+                    await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'consumption_records'), newRecord);
+                } else {
+                    allRecords.unshift({ id: 'local-' + Date.now(), ...newRecord });
+                    renderAll();
+                }
+                showToast(`已成功登錄 ${customer} ($${amount.toLocaleString()})`);
+
+                // 重置輸入欄位 (保留日期與設計師)
+                document.getElementById('input-customer').value = '';
+                document.getElementById('input-services').value = '';
+                document.getElementById('input-amount').value = '';
+                document.getElementById('input-note').value = '';
+                document.querySelectorAll('.service-tag').forEach(tag => {
+                    tag.classList.remove('bg-brand-600', 'text-white', 'border-brand-600');
+                    tag.classList.add('bg-slate-50', 'text-slate-600', 'border-slate-200');
+                });
+            } catch (err) {
+                console.error("Save error:", err);
+                showToast('儲存失敗，請檢查網路連線', 'error');
+            }
+        });
+
+        // 刪除消費紀錄
+        window.promptDeleteRecord = (id) => {
+            recordToDeleteId = id;
+            document.getElementById('delete-modal').classList.remove('hidden');
+        };
+        window.closeDeleteModal = () => {
+            recordToDeleteId = null;
+            document.getElementById('delete-modal').classList.add('hidden');
+        };
+        document.getElementById('confirm-delete-btn').addEventListener('click', async () => {
+            if (!recordToDeleteId) return;
+            try {
+                if (isCloudReady && db && auth.currentUser) {
+                    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'consumption_records', recordToDeleteId));
+                } else {
+                    allRecords = allRecords.filter(r => r.id !== recordToDeleteId);
+                    renderAll();
+                }
+                showToast('已刪除該筆消費紀錄');
+            } catch (err) {
+                console.error("Delete error:", err);
+                showToast('刪除失敗', 'error');
+            }
+            closeDeleteModal();
+        });
+
+        // ==========================================
+        // 篩選器監聽與核心數據渲染 (renderAll)
+        // ==========================================
+        document.getElementById('global-month-picker').addEventListener('change', renderAll);
+        document.getElementById('filter-designer').addEventListener('change', renderAll);
+        document.getElementById('filter-age').addEventListener('change', renderAll);
+        document.getElementById('filter-source').addEventListener('change', renderAll);
+        document.getElementById('search-input').addEventListener('input', renderAll);
+
+        window.setMonthToAll = () => {
+            document.getElementById('global-month-picker').value = '';
+            renderAll();
+        };
+
+        function getFilteredRecords() {
+            const selectedMonth = document.getElementById('global-month-picker').value; // 'YYYY-MM' or ''
+            const searchQuery = document.getElementById('search-input').value.trim().toLowerCase();
+
+            return allRecords.filter(r => {
+                // 權限隔離：設計師只能看自己的紀錄
+                if (currentUser.role === 'designer' && r.designer !== currentUser.name) {
+                    return false;
+                }
+
+                // 月份篩選
+                if (selectedMonth && !(r.date || '').startsWith(selectedMonth)) {
+                    return false;
+                }
+
+                // 管理者額外篩選
+                if (currentUser.role === 'admin') {
+                    const fDesigner = document.getElementById('filter-designer').value;
+                    const fAge = document.getElementById('filter-age').value;
+                    const fSource = document.getElementById('filter-source').value;
+                    if (fDesigner !== 'all' && r.designer !== fDesigner) return false;
+                    if (fAge !== 'all' && r.age !== fAge) return false;
+                    if (fSource !== 'all' && r.source !== fSource) return false;
+                }
+
+                // 關鍵字搜尋
+                if (searchQuery) {
+                    const text = `${r.customer} ${r.services} ${r.note} ${r.designer} ${r.source}`.toLowerCase();
+                    if (!text.includes(searchQuery)) return false;
+                }
+
+                return true;
+            });
+        }
+
+        function renderAll() {
+            if (!currentUser) return;
+            const filtered = getFilteredRecords();
+            const selectedMonth = document.getElementById('global-month-picker').value;
+
+            renderKPIs(filtered, selectedMonth);
+            renderRecordsTable(filtered);
+
+            if (currentUser.role === 'admin') {
+                renderAdminROASTable(selectedMonth);
+                renderAgeStats(filtered);
+                renderSourceStats(filtered);
+            }
+        }
+
+        // 1. 渲染頂部 4 張 KPI 卡片
+        function renderKPIs(records, selectedMonth) {
+            const totalRev = records.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+            const adRecords = records.filter(r => r.type === '廣告新客' || r.type === '廣告回流');
+            const adRev = adRecords.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+            const totalCustomers = records.length;
+            const avgTicket = totalCustomers > 0 ? Math.round(totalRev / totalCustomers) : 0;
+
+            document.getElementById('kpi-rev-title').textContent = selectedMonth ? `${selectedMonth} 總業績` : '全部歷史總業績';
+            document.getElementById('stat-total-revenue').textContent = `$${totalRev.toLocaleString()}`;
+            document.getElementById('stat-ad-revenue-sub').textContent = `廣告約客業績: $${adRev.toLocaleString()} (${adRecords.length} 筆)`;
+            document.getElementById('stat-total-customers').innerHTML = `${totalCustomers} <span class="text-sm font-normal text-slate-500">位</span>`;
+            document.getElementById('stat-avg-ticket').textContent = `平均客單價: $${avgTicket.toLocaleString()}`;
+
+            // 取得對應月份與權限的廣告投放數據 (私訊數 & 稅後花費)
+            let relevantAds = monthlyAdMetrics.filter(m => !selectedMonth || m.month === selectedMonth);
+            if (currentUser.role === 'designer') {
+                relevantAds = relevantAds.filter(m => m.designer === currentUser.name);
+            } else {
+                const fDesigner = document.getElementById('filter-designer').value;
+                if (fDesigner !== 'all') {
+                    relevantAds = relevantAds.filter(m => m.designer === fDesigner);
+                }
+            }
+
+            const totalMessages = relevantAds.reduce((sum, m) => sum + (Number(m.messages) || 0), 0);
+            const totalSpendAfterTax = relevantAds.reduce((sum, m) => sum + (Number(m.spendAfterTax) || 0), 0);
+
+            if (relevantAds.length > 0 && totalSpendAfterTax > 0) {
+                const costPerMsg = totalMessages > 0 ? Math.round(totalSpendAfterTax / totalMessages) : 0;
+                const roas = (adRev / totalSpendAfterTax).toFixed(2);
+
+                document.getElementById('stat-ad-messages').innerHTML = `${totalMessages} <span class="text-sm font-normal text-slate-500">則</span>`;
+                document.getElementById('stat-cost-per-msg').textContent = `單則私訊成本: $${costPerMsg.toLocaleString()} (稅後)`;
+                document.getElementById('stat-roas').textContent = `${roas} 倍`;
+                document.getElementById('stat-ad-spend').textContent = `稅後花費(×1.05): $${Math.round(totalSpendAfterTax).toLocaleString()}`;
+            } else {
+                document.getElementById('stat-ad-messages').innerHTML = `- <span class="text-sm font-normal text-slate-500">則</span>`;
+                document.getElementById('stat-cost-per-msg').textContent = selectedMonth ? '月底上傳報表後顯示' : '請選擇單一月份檢視';
+                document.getElementById('stat-roas').textContent = '-';
+                document.getElementById('stat-ad-spend').textContent = '稅後花費(×1.05): 尚未匯入';
+            }
+        }
+
+        // 2. 渲染管理者專用：設計師 ROAS 結算表
+        function renderAdminROASTable(selectedMonth) {
+            const tbody = document.getElementById('roas-table-body');
+            document.getElementById('roas-month-label').textContent = selectedMonth ? `${selectedMonth} 結算` : '全期間累計';
+
+            // 收集所有設計師與可能出現的「全店未分類廣告」
+            const names = [...appConfig.designers.map(d => d.name)];
+            const hasUnassigned = monthlyAdMetrics.some(m => m.designer === '全店未分類廣告' && (!selectedMonth || m.month === selectedMonth));
+            if (hasUnassigned) names.push('全店未分類廣告');
+
+            tbody.innerHTML = names.map(name => {
+                // 該設計師的廣告約客業績與來客數
+                const designerAdRecords = allRecords.filter(r => 
+                    r.designer === name && 
+                    (r.type === '廣告新客' || r.type === '廣告回流') &&
+                    (!selectedMonth || (r.date || '').startsWith(selectedMonth))
+                );
+                const adRev = designerAdRecords.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+                const adCustomers = designerAdRecords.length;
+
+                // 該設計師的廣告投放數據
+                const ads = monthlyAdMetrics.filter(m => 
+                    m.designer === name && (!selectedMonth || m.month === selectedMonth)
+                );
+                const messages = ads.reduce((sum, m) => sum + (Number(m.messages) || 0), 0);
+                const spendAfterTax = Math.round(ads.reduce((sum, m) => sum + (Number(m.spendAfterTax) || 0), 0));
+
+                const costPerMsg = messages > 0 ? `$${Math.round(spendAfterTax / messages)}` : '-';
+                const convRate = messages > 0 ? `${((adCustomers / messages) * 100).toFixed(1)}%` : '-';
+                const roas = spendAfterTax > 0 ? `${(adRev / spendAfterTax).toFixed(2)}x` : '-';
+                const roasColor = spendAfterTax > 0 && (adRev / spendAfterTax) >= 3 ? 'text-emerald-600 font-bold' : 'text-indigo-600 font-bold';
+
+                return `
+                    <tr class="hover:bg-slate-50/80 transition">
+                        <td class="py-3 px-4 font-bold text-slate-800">${name}</td>
+                        <td class="py-3 px-4 text-right text-slate-700">${messages > 0 ? messages + ' 則' : '-'}</td>
+                        <td class="py-3 px-4 text-right text-slate-600">${costPerMsg}</td>
+                        <td class="py-3 px-4 text-right font-medium text-slate-800">${spendAfterTax > 0 ? '$' + spendAfterTax.toLocaleString() : '-'}</td>
+                        <td class="py-3 px-4 text-right font-bold text-slate-900">$${adRev.toLocaleString()} <span class="text-[11px] font-normal text-slate-400">(${adCustomers}客)</span></td>
+                        <td class="py-3 px-4 text-right text-slate-600">${convRate}</td>
+                        <td class="py-3 px-4 text-right ${roasColor}">${roas}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // 3. 渲染年齡層分佈統計條
+        function renderAgeStats(records) {
+            const container = document.getElementById('age-stats-list');
+            const ageGroups = ['18歲以下', '18-24歲', '25-34歲', '35-44歲', '45歲以上'];
+            const total = records.length;
+
+            container.innerHTML = ageGroups.map(age => {
+                const groupRecords = records.filter(r => r.age === age);
+                const count = groupRecords.length;
+                const rev = groupRecords.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+                const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+
+                return `
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="font-bold text-slate-700">${age}</span>
+                            <span class="text-slate-500">${count} 位 (${pct}%) · <strong class="text-slate-800">$${rev.toLocaleString()}</strong></span>
+                        </div>
+                        <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                            <div class="bg-brand-600 h-2 rounded-full transition-all duration-500" style="width: ${pct}%"></div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // 4. 渲染廣告來源統計條
+        function renderSourceStats(records) {
+            const container = document.getElementById('source-stats-list');
+            const map = {};
+            records.forEach(r => {
+                const src = r.source || '其他';
+                if (!map[src]) map[src] = { count: 0, rev: 0 };
+                map[src].count += 1;
+                map[src].rev += (Number(r.amount) || 0);
+            });
+
+            const sorted = Object.entries(map).sort((a, b) => b[1].rev - a[1].rev);
+            const maxRev = sorted.length > 0 ? sorted[0][1].rev : 1;
+
+            if (sorted.length === 0) {
+                container.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">尚無數據</p>`;
+                return;
+            }
+
+            container.innerHTML = sorted.map(([src, data]) => {
+                const pct = Math.round((data.rev / maxRev) * 100);
+                return `
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="font-bold text-slate-700">${src}</span>
+                            <span class="text-slate-500">${data.count} 客 · <strong class="text-slate-800">$${data.rev.toLocaleString()}</strong></span>
+                        </div>
+                        <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                            <div class="bg-blue-500 h-2 rounded-full transition-all duration-500" style="width: ${pct}%"></div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // 5. 渲染消費明細表格
+        function renderRecordsTable(records) {
+            const tbody = document.getElementById('records-table-body');
+            const emptyState = document.getElementById('empty-state');
+            const isAdmin = currentUser.role === 'admin';
+
+            document.getElementById('record-count-badge').textContent = `${records.length} 筆`;
+            document.querySelectorAll('.col-designer').forEach(el => el.classList.toggle('hidden', !isAdmin));
+
+            if (records.length === 0) {
+                tbody.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            emptyState.classList.add('hidden');
+
+            tbody.innerHTML = records.map(r => {
+                const typeBadge = r.type === '廣告新客' 
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
+                    : r.type === '廣告回流' 
+                        ? 'bg-blue-50 text-blue-700 border-blue-200' 
+                        : 'bg-slate-100 text-slate-600 border-slate-200';
+
+                return `
+                    <tr class="hover:bg-slate-50/80 transition">
+                        <td class="py-3.5 px-4 text-xs font-medium text-slate-600 whitespace-nowrap">${r.date}</td>
+                        ${isAdmin ? `<td class="py-3.5 px-4 font-bold text-slate-800 whitespace-nowrap">${r.designer}</td>` : ''}
+                        <td class="py-3.5 px-4">
+                            <div class="font-bold text-slate-900 text-sm">${r.customer}</div>
+                            <div class="flex items-center gap-1.5 mt-1">
+                                <span class="text-[11px] px-1.5 py-0.5 rounded bg-brand-50 text-brand-700 font-medium">${r.age || '未填年齡'}</span>
+                                <span class="text-[11px] px-1.5 py-0.5 rounded border ${typeBadge}">${r.type}</span>
+                            </div>
+                        </td>
+                        <td class="py-3.5 px-4 text-xs text-slate-700">${r.source}</td>
+                        <td class="py-3.5 px-4">
+                            <div class="text-xs font-medium text-slate-800">${r.services}</div>
+                            ${r.note ? `<div class="text-[11px] text-slate-400 mt-0.5">${r.note}</div>` : ''}
+                        </td>
+                        <td class="py-3.5 px-4 text-right font-bold text-slate-900 whitespace-nowrap">$${(Number(r.amount) || 0).toLocaleString()}</td>
+                        <td class="py-3.5 px-4 text-center">
+                            <button onclick="promptDeleteRecord('${r.id}')" class="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition" title="刪除紀錄">
+                                <i class="ph ph-trash text-base"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // ==========================================
+        // 管理者專屬：月終廣告報表 (.xlsx) 上傳與解析引擎
+        // ==========================================
+        window.openAdUploadModal = () => {
+            const currentPickerMonth = document.getElementById('global-month-picker').value || currentMonthStr;
+            document.getElementById('upload-target-month').value = currentPickerMonth;
+            document.getElementById('xlsx-file-input').value = '';
+            document.getElementById('upload-preview-section').classList.add('hidden');
+            document.getElementById('btn-confirm-ad-import').disabled = true;
+            parsedUploadPreview = [];
+            document.getElementById('ad-upload-modal').classList.remove('hidden');
+        };
+
+        window.closeAdUploadModal = () => {
+            document.getElementById('ad-upload-modal').classList.add('hidden');
+        };
+
+        // 監聽 .xlsx 檔案上傳並自動解析設計師關鍵字
+        document.getElementById('xlsx-file-input').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                try {
+                    const data = new Uint8Array(evt.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[firstSheetName];
+                    const rows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+
+                    parseAdRowsByDesignerKeyword(rows);
+                } catch (err) {
+                    console.error("XLSX parse error:", err);
+                    showToast('讀取 Excel 檔案失敗，請確認格式為 .xlsx', 'error');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        // 核心解析演算法：抓取廣告名稱中的設計師關鍵字，並計算稅後金額 (*1.05)
+        function parseAdRowsByDesignerKeyword(rows) {
+            const summaryMap = {};
+            // 初始化每位設計師的歸戶桶
+            appConfig.designers.forEach(d => {
+                summaryMap[d.name] = { designer: d.name, messages: 0, spendPreTax: 0, spendAfterTax: 0 };
+            });
+            let unmatchedCount = 0;
+
+            rows.forEach(row => {
+                const keys = Object.keys(row);
+                // 智慧尋找欄位名稱（相容 Meta/IG 廣告管理員匯出的各種中文/英文欄位名稱）
+                const nameKey = keys.find(k => /廣告名稱|廣告組合|行銷活動|Ad Name|Campaign/i.test(k)) || keys[0];
+                const msgKey = keys.find(k => /私訊|成果|對話|開始|Results|Messaging/i.test(k));
+                const spendKey = keys.find(k => /花費|金額|支出|Spend|Amount/i.test(k));
+
+                const adTitle = String(row[nameKey] || '').trim();
+                // 跳過報表最底部的「總計 / Total」彙總列，避免重複計算
+                if (!adTitle || /^(總計|合計|Total)/i.test(adTitle)) return;
+
+                const msgs = msgKey ? (parseFloat(String(row[msgKey]).replace(/,/g, '')) || 0) : 0;
+                const spend = spendKey ? (parseFloat(String(row[spendKey]).replace(/[,$NT]/g, '')) || 0) : 0;
+
+                if (msgs === 0 && spend === 0) return;
+
+                // 不分大小寫比對設計師名稱關鍵字
+                const matchedDesigner = appConfig.designers.find(d => 
+                    adTitle.toLowerCase().includes(d.name.toLowerCase())
+                );
+
+                if (matchedDesigner) {
+                    summaryMap[matchedDesigner.name].messages += msgs;
+                    summaryMap[matchedDesigner.name].spendPreTax += spend;
+                    summaryMap[matchedDesigner.name].spendAfterTax += spend * 1.05;
+                } else {
+                    unmatchedCount++;
+                    if (!summaryMap['全店未分類廣告']) {
+                        summaryMap['全店未分類廣告'] = { designer: '全店未分類廣告', messages: 0, spendPreTax: 0, spendAfterTax: 0 };
+                    }
+                    summaryMap['全店未分類廣告'].messages += msgs;
+                    summaryMap['全店未分類廣告'].spendPreTax += spend;
+                    summaryMap['全店未分類廣告'].spendAfterTax += spend * 1.05;
+                }
+            });
+
+            parsedUploadPreview = Object.values(summaryMap).filter(item => item.messages > 0 || item.spendPreTax > 0);
+            renderUploadPreview(unmatchedCount);
+        }
+
+        function renderUploadPreview(unmatchedCount) {
+            const previewSection = document.getElementById('upload-preview-section');
+            const tbody = document.getElementById('upload-preview-tbody');
+            const unmatchedBadge = document.getElementById('upload-unmatched-badge');
+            const confirmBtn = document.getElementById('btn-confirm-ad-import');
+
+            previewSection.classList.remove('hidden');
+
+            if (unmatchedCount > 0) {
+                unmatchedBadge.textContent = `⚠️ 有 ${unmatchedCount} 列未含設計師名字，已歸入「全店未分類廣告」`;
+                unmatchedBadge.classList.remove('hidden');
+            } else {
+                unmatchedBadge.classList.add('hidden');
+            }
+
+            if (parsedUploadPreview.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400">未偵測到有效的廣告數據，請確認欄位包含「廣告名稱」、「私訊數/成果」、「花費金額」。</td></tr>`;
+                confirmBtn.disabled = true;
+                return;
+            }
+
+            tbody.innerHTML = parsedUploadPreview.map(item => {
+                const afterTax = Math.round(item.spendAfterTax);
+                const cpm = item.messages > 0 ? `$${Math.round(afterTax / item.messages)}` : '-';
+                return `
+                    <tr>
+                        <td class="py-2.5 px-3 font-bold text-slate-800">${item.designer}</td>
+                        <td class="py-2.5 px-3 text-right">${item.messages} 則</td>
+                        <td class="py-2.5 px-3 text-right text-slate-500">$${Math.round(item.spendPreTax).toLocaleString()}</td>
+                        <td class="py-2.5 px-3 text-right font-bold text-indigo-700">$${afterTax.toLocaleString()}</td>
+                        <td class="py-2.5 px-3 text-right font-medium text-slate-700">${cpm}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            confirmBtn.disabled = false;
+        }
+
+        // 確認寫入月終廣告結算數據
+        window.confirmAdImport = async () => {
+            const targetMonth = document.getElementById('upload-target-month').value;
+            if (!targetMonth || parsedUploadPreview.length === 0) return;
+
+            try {
+                for (const item of parsedUploadPreview) {
+                    const docId = `${targetMonth}_${item.designer}`;
+                    const recordData = {
+                        month: targetMonth,
+                        designer: item.designer,
+                        messages: item.messages,
+                        spendPreTax: item.spendPreTax,
+                        spendAfterTax: Math.round(item.spendAfterTax * 100) / 100,
+                        updatedAt: new Date().toISOString()
+                    };
+
+                    if (isCloudReady && db && auth.currentUser) {
+                        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'monthly_ad_metrics', docId), recordData);
+                    } else {
+                        const idx = monthlyAdMetrics.findIndex(m => m.id === docId);
+                        if (idx >= 0) monthlyAdMetrics[idx] = { id: docId, ...recordData };
+                        else monthlyAdMetrics.push({ id: docId, ...recordData });
+                    }
+                }
+
+                document.getElementById('global-month-picker').value = targetMonth;
+                renderAll();
+                closeAdUploadModal();
+                showToast(`已完成 ${targetMonth} 廣告數據結算與 ROAS 更新！`);
+            } catch (err) {
+                console.error("Import error:", err);
+                showToast('寫入廣告數據失敗', 'error');
+            }
+        };
+
+        // 產生並下載測試用 .xlsx 範例檔案 (讓老闆立即測試一鍵上傳解析)
+        window.downloadSampleAdXlsx = () => {
+            const sampleRows = [
+                { '廣告名稱': '202611_IG私訊_Mia_霧感奶茶色染髮', '廣告私訊數': 42, '廣告花費': 5800 },
+                { '廣告名稱': '202611_IG限動_Mia_京喚羽護髮體驗', '廣告私訊數': 18, '廣告花費': 2200 },
+                { '廣告名稱': '202611_FB貼文_Kevin_男仕韓系燙髮', '廣告私訊數': 30, '廣告花費': 3600 },
+                { '廣告名稱': '202611_IG廣告_Chloe_法式慵懶捲', '廣告私訊數': 35, '廣告花費': 4800 },
+                { '廣告名稱': '202611_IG廣告_Leo_日系剪染專案', '廣告私訊數': 22, '廣告花費': 3100 }
+            ];
+            const ws = XLSX.utils.json_to_sheet(sampleRows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, '廣告投放數據');
+            XLSX.writeFile(wb, `測試廣告報表_${document.getElementById('upload-target-month').value || currentMonthStr}.xlsx`);
+        };
+
+        // ==========================================
+        // 管理者專屬：匯出完整 Excel (.xlsx) 報表
+        // ==========================================
+        window.exportToXLSX = () => {
+            const filtered = getFilteredRecords();
+            const selectedMonth = document.getElementById('global-month-picker').value || '全部期間';
+
+            // 工作表 1：消費登錄明細
+            const detailRows = filtered.map(r => ({
+                '消費日期': r.date,
+                '設計師': r.designer,
+                '客戶姓名': r.customer,
+                '年齡區間': r.age || '',
+                '客戶屬性': r.type,
+                '廣告約客來源': r.source,
+                '消費項目': r.services,
+                '實收金額': Number(r.amount) || 0,
+                '備註': r.note || ''
+            }));
+
+            // 工作表 2：設計師廣告投報率 (ROAS) 結算總表
+            const roasRows = appConfig.designers.map(d => {
+                const name = d.name;
+                const designerAdRecords = allRecords.filter(r => 
+                    r.designer === name && 
+                    (r.type === '廣告新客' || r.type === '廣告回流') &&
+                    (selectedMonth === '全部期間' || (r.date || '').startsWith(selectedMonth))
+                );
+                const adRev = designerAdRecords.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+                const ads = monthlyAdMetrics.filter(m => m.designer === name && (selectedMonth === '全部期間' || m.month === selectedMonth));
+                const messages = ads.reduce((sum, m) => sum + (Number(m.messages) || 0), 0);
+                const spendPreTax = Math.round(ads.reduce((sum, m) => sum + (Number(m.spendPreTax) || 0), 0));
+                const spendAfterTax = Math.round(ads.reduce((sum, m) => sum + (Number(m.spendAfterTax) || 0), 0));
+
+                return {
+                    '結算月份': selectedMonth,
+                    '設計師': name,
+                    '廣告私訊數': messages,
+                    '廣告花費(稅前)': spendPreTax,
+                    '稅後廣告花費(x1.05)': spendAfterTax,
+                    '單則私訊成本(稅後)': messages > 0 ? Math.round(spendAfterTax / messages) : 0,
+                    '廣告來客數': designerAdRecords.length,
+                    '廣告約客總業績': adRev,
+                    '投報率(ROAS)': spendAfterTax > 0 ? Number((adRev / spendAfterTax).toFixed(2)) : 0
+                };
+            });
+
+            const wb = XLSX.utils.book_new();
+            const wsDetails = XLSX.utils.json_to_sheet(detailRows);
+            const wsRoas = XLSX.utils.json_to_sheet(roasRows);
+            XLSX.utils.book_append_sheet(wb, wsRoas, '設計師ROAS結算');
+            XLSX.utils.book_append_sheet(wb, wsDetails, '消費登錄明細');
+            XLSX.writeFile(wb, `沙龍廣告約客報表_${selectedMonth}.xlsx`);
+            showToast('已匯出 Excel (.xlsx) 報表！');
+        };
+
+        // ==========================================
+        // 管理者專屬：系統與設計師 PIN 碼設定 Modal
+        // ==========================================
+        window.openSettingsModal = () => {
+            renderSettingsLists();
+            document.getElementById('settings-modal').classList.remove('hidden');
+        };
+
+        window.closeSettingsModal = async () => {
+            document.getElementById('settings-modal').classList.add('hidden');
+            if (isCloudReady && db && auth.currentUser) {
+                await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'salon_settings', 'main_config'), appConfig);
+            }
+            populateAppDropdowns();
+            renderAll();
+        };
+
+        function renderSettingsLists() {
+            const dList = document.getElementById('settings-designers-list');
+            dList.innerHTML = appConfig.designers.map((d, idx) => `
+                <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200 text-sm">
+                    <div class="flex items-center gap-2">
+                        <span class="font-bold text-slate-800">${d.name}</span>
+                        <span class="text-xs bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-500 font-mono">PIN: ${d.pin}</span>
+                    </div>
+                    ${appConfig.designers.length > 1 ? `
+                        <button type="button" onclick="removeDesignerAccount(${idx})" class="text-slate-400 hover:text-red-600 transition">
+                            <i class="ph ph-trash"></i>
+                        </button>
+                    ` : ''}
+                </div>
+            `).join('');
+
+            const sList = document.getElementById('settings-sources-list');
+            sList.innerHTML = appConfig.adSources.map((s, idx) => `
+                <span class="inline-flex items-center gap-1.5 bg-slate-100 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-medium">
+                    ${s}
+                    ${appConfig.adSources.length > 1 ? `
+                        <button type="button" onclick="removeSource(${idx})" class="text-slate-400 hover:text-red-600">
+                            <i class="ph ph-x-circle"></i>
+                        </button>
+                    ` : ''}
+                </span>
+            `).join('');
+        }
+
+        window.addDesignerAccount = () => {
+            const name = document.getElementById('new-designer-name').value.trim();
+            const pin = document.getElementById('new-designer-pin').value.trim();
+            if (!name || !pin) {
+                showToast('請輸入設計師名稱與 PIN 碼', 'error');
+                return;
+            }
+            if (appConfig.designers.some(d => d.name === name)) {
+                showToast('該設計師名稱已存在', 'error');
+                return;
+            }
+            appConfig.designers.push({ name, pin });
+            document.getElementById('new-designer-name').value = '';
+            document.getElementById('new-designer-pin').value = '';
+            renderSettingsLists();
+        };
+
+        window.removeDesignerAccount = (idx) => {
+            appConfig.designers.splice(idx, 1);
+            renderSettingsLists();
+        };
+
+        window.addSource = () => {
+            const val = document.getElementById('new-source-input').value.trim();
+            if (!val) return;
+            if (!appConfig.adSources.includes(val)) {
+                appConfig.adSources.push(val);
+            }
+            document.getElementById('new-source-input').value = '';
+            renderSettingsLists();
+        };
+
+        window.removeSource = (idx) => {
+            appConfig.adSources.splice(idx, 1);
+            renderSettingsLists();
+        };
+
+        // Toast 提示通知
+        function showToast(msg, type = 'success') {
+            const toast = document.getElementById('toast');
+            const icon = document.getElementById('toast-icon');
+            document.getElementById('toast-message').textContent = msg;
+            icon.className = type === 'error' ? 'ph ph-warning-circle text-red-400 text-lg' : 'ph ph-check-circle text-emerald-400 text-lg';
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            setTimeout(() => toast.classList.add('translate-y-20', 'opacity-0'), 3000);
+        }
+
+        // 啟動系統
+        window.addEventListener('DOMContentLoaded', initCloudSystem);
+    </script>
+</body>
+</html>
