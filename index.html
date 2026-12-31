@@ -1,14 +1,36 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-Hant">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>沙龍廣告約客與消費登錄系統</title>
-    <meta name="description" content="支援設計師個人 PIN 碼登入、手機快速登錄、管理者月終廣告報表自動比對 ROAS 結算、雙分頁 Excel 匯出與即時雲端同步。" />
-    <meta property="og:title" content="沙龍廣告約客與消費登錄系統" />
-    <meta property="og:description" content="支援設計師個人 PIN 碼登入、手機快速登錄、管理者月終廣告報表自動比對 ROAS 結算、雙分頁 Excel 匯出與即時雲端同步。" />
+    <title>AD LOG</title>
+    <meta name="description" content="支援設計師專屬帳號密碼登入、手機快速登錄、管理者月終廣告報表自動比對 ROAS 結算與 Excel 匯出。" />
+    <meta property="og:title" content="AD LOG" />
+    <meta property="og:description" content="支援設計師專屬帳號密碼登入、手機快速登錄、管理者月終廣告報表自動比對 ROAS 結算與 Excel 匯出。" />
     <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://salon-performance-report.vercel.app/og-image.png" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="AD LOG" />
+    <meta name="twitter:image" content="https://salon-performance-report.vercel.app/og-image.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=2" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
+    <link rel="manifest" href="/site.webmanifest?v=2" />
+    <meta name="apple-mobile-web-app-title" content="AD LOG" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121212" />
+    <script>
+      // 跟隨手機／電腦的深淺色設定
+      (function () {
+        var query = window.matchMedia('(prefers-color-scheme: light)');
+        function apply() {
+          document.documentElement.setAttribute('data-theme', query.matches ? 'light' : 'dark');
+        }
+        apply();
+        if (query.addEventListener) query.addEventListener('change', apply);
+        else query.addListener(apply);
+      })();
+    </script>
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
   </head>
   <body>
@@ -16,4 +38,3 @@
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

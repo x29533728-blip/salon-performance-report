@@ -1,11 +1,119 @@
 @import "tailwindcss";
 
 @layer base {
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+  }
   body {
     background-color: #0b0b0b;
     color: #f5f5f5;
     font-family: 'Inter', 'Noto Sans TC', sans-serif;
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
+  html[data-theme="light"] body {
+    background-color: #f6f5f2;
+    color: #18181b;
+  }
+}
+
+/* Quiet Luxury Light Mode Theme Overrides */
+html[data-theme="light"] .bg-\[\#0b0b0b\] {
+  background-color: #f6f5f2 !important;
+}
+html[data-theme="light"] .bg-\[\#121212\],
+html[data-theme="light"] .bg-\[\#141414\] {
+  background-color: #ffffff !important;
+}
+html[data-theme="light"] .bg-\[\#151515\],
+html[data-theme="light"] .bg-\[\#18181b\],
+html[data-theme="light"] .bg-\[\#191919\],
+html[data-theme="light"] .bg-\[\#1a1a1a\],
+html[data-theme="light"] .bg-\[\#1b1b1b\],
+html[data-theme="light"] .bg-\[\#1f1f1f\],
+html[data-theme="light"] .bg-\[\#222\],
+html[data-theme="light"] .bg-\[\#27272a\] {
+  background-color: #f3f1ec !important;
+}
+html[data-theme="light"] .border-neutral-800,
+html[data-theme="light"] .border-neutral-800\/80,
+html[data-theme="light"] .border-neutral-700,
+html[data-theme="light"] .divide-neutral-800,
+html[data-theme="light"] .divide-neutral-800\/60 {
+  border-color: #e4e1da !important;
+}
+html[data-theme="light"] .text-neutral-100,
+html[data-theme="light"] .text-neutral-200 {
+  color: #18181b !important;
+}
+html[data-theme="light"] .text-neutral-300 {
+  color: #3f3f46 !important;
+}
+html[data-theme="light"] .text-neutral-400,
+html[data-theme="light"] .text-neutral-500 {
+  color: #71717a !important;
+}
+html[data-theme="light"] .text-white:not(.bg-\[\#6b1d2f\]):not(.bg-emerald-700):not(.bg-rose-700) {
+  color: #18181b !important;
+}
+html[data-theme="light"] .bg-\[\#6b1d2f\],
+html[data-theme="light"] .bg-\[\#6b1d2f\] * {
+  color: #ffffff !important;
+}
+html[data-theme="light"] .text-rose-300,
+html[data-theme="light"] .text-rose-400 {
+  color: #881337 !important;
+}
+html[data-theme="light"] .text-rose-200 {
+  color: #6b1d2f !important;
+}
+html[data-theme="light"] .text-emerald-400,
+html[data-theme="light"] .text-emerald-300 {
+  color: #047857 !important;
+}
+html[data-theme="light"] .text-amber-300 {
+  color: #b45309 !important;
+}
+html[data-theme="light"] .text-blue-300,
+html[data-theme="light"] .text-blue-400 {
+  color: #1d4ed8 !important;
+}
+html[data-theme="light"] .bg-emerald-950\/50 {
+  background-color: #ecfdf5 !important;
+}
+html[data-theme="light"] .bg-blue-950\/50 {
+  background-color: #eff6ff !important;
+}
+html[data-theme="light"] .bg-purple-950\/50 {
+  background-color: #faf5ff !important;
+}
+html[data-theme="light"] .bg-amber-950\/50,
+html[data-theme="light"] .bg-amber-950\/60 {
+  background-color: #fffbeb !important;
+}
+html[data-theme="light"] .bg-rose-950\/40,
+html[data-theme="light"] .bg-rose-950\/50 {
+  background-color: #fff1f2 !important;
+}
+html[data-theme="light"] .shadow-xl,
+html[data-theme="light"] .shadow-2xl {
+  box-shadow: 0 10px 30px -10px rgba(24, 24, 27, 0.08) !important;
+}
+html[data-theme="light"] .hover\:bg-neutral-900\/60:hover {
+  background-color: #faf9f6 !important;
+}
+
+/* 淺色模式：選取中的年齡按鈕維持酒紅底白字 */
+html[data-theme="light"] input:checked + div {
+  background-color: #6b1d2f !important;
+  color: #ffffff !important;
+}
+
+html[data-theme="light"] .divide-neutral-800 > *,
+html[data-theme="light"] .divide-neutral-800\/60 > * {
+  border-color: #e4e1da !important;
 }
 
 ::-webkit-scrollbar {
@@ -13,14 +121,14 @@
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #111111;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #333333;
+  background: #52525b;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #4f121d;
+  background: #6b1d2f;
 }
 
 input[type="number"]::-webkit-inner-spin-button,

@@ -67,8 +67,52 @@ const DEFAULT_AD_SOURCES = [
   '網紅/KOL 互惠',
 ];
 
-const SERVICE_TAGS = ['剪髮', '洗頭', '染髮', '燙髮', '護髮', '接髮', '頭皮養護', '購買髮品'];
+const SERVICE_TAGS = ['剪髮', '洗頭', '染髮', '燙髮', '縮毛矯正', '護髮', '接髮', '頭皮養護', '購買髮品'];
 const AGE_GROUPS = ['18歲以下', '18-24歲', '25-34歲', '35-44歲', '45歲以上'];
+
+const costPerMessage = (spend: number, messages: number) =>
+  messages > 0 ? Math.round((spend / messages) * 100) / 100 : 0;
+
+// 廣告報表欄位（依優先順序比對）
+const NAME_COLUMNS = [/廣告名稱|Ad name/i, /廣告組合名稱|Ad set name/i, /行銷活動名稱|Campaign name/i, /廣告組合|行銷活動|廣告活動|Campaign/i];
+const MESSAGE_COLUMNS = [/訊息(對話)?開始次數|開始.*訊息|Messaging conversations started/i, /訊息聯繫對象|Messaging contacts/i, /私訊|訊息對話/, /^成果$|^Results$/i, /^轉換$|^Conversions$/i];
+const SPEND_COLUMNS = [/花費金額|Amount spent/i, /花費|支出|Spend/i, /^費用|^Cost$|金額|Amount/i];
+// 排除日期、單次成本、預算等欄位
+const NOT_A_VALUE_COLUMN = /日期|時間|分析報告|每次|每則|單次|平均|預算|指標|date|cost per|indicator|budget/i;
+
+function findColumn(headers: string[], patterns: RegExp[], exclude?: RegExp) {
+  for (const pattern of patterns) {
+    const hit = headers.find((h) => pattern.test(h.trim()) && !exclude?.test(h));
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+const toNumber = (value: unknown) => parseFloat(String(value).replace(/[,$\sNTWD]/gi, '')) || 0;
+
+// 由廣告名稱找出設計師（不分店家、不分大小寫）
+function matchDesigners(title: string, designers: DesignerProfile[], stores: StoreItem[]) {
+  const text = title.toLowerCase();
+  let hits = designers.filter((d) => {
+    const name = d.display_name.trim().toLowerCase();
+    if (!name || !d.store_id) return false;
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // 英文名字前後不可緊接其他英文字母，避免 Leo 對到 Cleo
+    const head = /^[a-z]/.test(name) ? '(^|[^a-z])' : '';
+    const tail = /[a-z]$/.test(name) ? '($|[^a-z])' : '';
+    return new RegExp(head + escaped + tail).test(text);
+  });
+  // 名稱互相包含時（小美／小美華）取較完整者
+  hits = hits.filter((d) => !hits.some((o) => o.display_name.length > d.display_name.length && o.display_name.toLowerCase().includes(d.display_name.toLowerCase())));
+  if (hits.length > 1) {
+    const byStore = hits.filter((d) => {
+      const store = stores.find((s) => s.id === d.store_id)?.name.toLowerCase();
+      return store && text.includes(store);
+    });
+    if (byStore.length > 0) hits = byStore;
+  }
+  return hits;
+}
 
 export default function App() {
   const [authChecking, setAuthChecking] = useState(true);
@@ -102,7 +146,6 @@ export default function App() {
   const [formDate, setFormDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
   const [formStoreId, setFormStoreId] = useState<string>('');
   const [formDesignerId, setFormDesignerId] = useState<string>('');
-  const [formCustomer, setFormCustomer] = useState<string>('');
   const [formType, setFormType] = useState<string>('廣告客');
   const [formAge, setFormAge] = useState<string>('25-34歲');
   const [formSource, setFormSource] = useState<string>('IG 廣告投放');
@@ -112,11 +155,12 @@ export default function App() {
 
   // Ad upload modal
   const [isAdUploadOpen, setIsAdUploadOpen] = useState(false);
-  const [uploadStoreId, setUploadStoreId] = useState<string>('');
   const [uploadMonth, setUploadMonth] = useState<string>(() => new Date().toISOString().slice(0, 7));
   const [uploadPlatform, setUploadPlatform] = useState<'meta' | 'google'>('meta');
   const [parsedPreview, setParsedPreview] = useState<any[]>([]);
-  const [unmatchedCount, setUnmatchedCount] = useState<number>(0);
+  const [ignoredCount, setIgnoredCount] = useState<number>(0);
+  const [ambiguousAds, setAmbiguousAds] = useState<string[]>([]);
+  const [isRecordsOpen, setIsRecordsOpen] = useState(false);
 
   // Settings modal
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -155,7 +199,6 @@ export default function App() {
       if (normalizedStores.length > 0) {
         setSelectedStoreId((prev) => (normalizedStores.some((s) => s.id === prev) ? prev : normalizedStores[0].id));
         setFormStoreId((prev) => (normalizedStores.some((s) => s.id === prev) ? prev : normalizedStores[0].id));
-        setUploadStoreId((prev) => (normalizedStores.some((s) => s.id === prev) ? prev : normalizedStores[0].id));
         setSettingsStoreId((prev) => (normalizedStores.some((s) => s.id === prev) ? prev : normalizedStores[0].id));
       }
     }
@@ -304,8 +347,9 @@ export default function App() {
   }, [currentUser, fetchProtectedData, fetchDirectory]);
 
   // Sync form defaults when currentUser or formStoreId changes
-  const activeFormStore = stores.find((s) => s.id === (currentUser?.role === 'designer' ? currentUser.storeId : formStoreId)) || stores[0];
-  const activeAdSources = activeFormStore?.ad_sources || DEFAULT_AD_SOURCES;
+  // 廣告約客來源為全店共用
+  const mergedSources = Array.from(new Set(stores.flatMap((s) => s.ad_sources)));
+  const adSources = mergedSources.length > 0 ? mergedSources : DEFAULT_AD_SOURCES;
   const formStoreDesigners = designers.filter((d) => d.store_id === formStoreId);
 
   useEffect(() => {
@@ -322,10 +366,10 @@ export default function App() {
   }, [currentUser, formStoreId, designers]);
 
   useEffect(() => {
-    if (activeAdSources.length > 0 && !activeAdSources.includes(formSource)) {
-      setFormSource(activeAdSources[0]);
+    if (!adSources.includes(formSource)) {
+      setFormSource(adSources[0]);
     }
-  }, [activeAdSources]);
+  }, [stores, formSource]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -392,7 +436,7 @@ export default function App() {
       designer_id: targetDesigner.id,
       designer_name: targetDesigner.display_name,
       date: formDate,
-      customer: formCustomer.trim(),
+      customer: '',
       type: formType,
       age: formAge,
       source: formSource,
@@ -406,8 +450,7 @@ export default function App() {
       return;
     }
 
-    showToast(`已成功登錄 ${formCustomer.trim()} ($${amountNum.toLocaleString()})`);
-    setFormCustomer('');
+    showToast(`已成功登錄消費紀錄 ($${amountNum.toLocaleString()})`);
     setFormServices('');
     setFormAmount('');
     setFormNote('');
@@ -449,7 +492,7 @@ export default function App() {
       if (filterSource !== 'all' && r.source !== filterSource) return false;
     }
     if (searchQuery) {
-      const txt = `${r.customer} ${r.services} ${r.note} ${r.designer} ${r.source}`.toLowerCase();
+      const txt = `${r.services} ${r.note} ${r.designer} ${r.source}`.toLowerCase();
       if (!txt.includes(searchQuery.toLowerCase())) return false;
     }
     return true;
@@ -462,6 +505,7 @@ export default function App() {
   const avgTicket = totalCustomers > 0 ? Math.round(totalRev / totalCustomers) : 0;
 
   let relevantAds = adMetrics.filter((m) => {
+    if (!m.designer_id) return false; // 未歸屬設計師的舊資料不計入
     if (!selectedMonth || m.month !== selectedMonth) return false;
     if ((m.platform || 'meta') !== activeAdPlatform) return false;
     return true;
@@ -475,76 +519,82 @@ export default function App() {
 
   const totalMessages = relevantAds.reduce((sum, m) => sum + (Number(m.messages) || 0), 0);
   const totalSpendAfterTax = relevantAds.reduce((sum, m) => sum + (Number(m.spendAfterTax) || 0), 0);
-  const costPerMsg = totalMessages > 0 ? Math.round(totalSpendAfterTax / totalMessages) : 0;
+  const totalSpendPreTax = relevantAds.reduce((sum, m) => sum + (Number(m.spendPreTax) || 0), 0);
+  // 私訊成本＝花費金額 ÷ 成果（稅前），與廣告報表的「每次成果成本」一致
+  const costPerMsg = costPerMessage(totalSpendPreTax, totalMessages);
   const roas = totalSpendAfterTax > 0 ? (adRev / totalSpendAfterTax).toFixed(2) : '-';
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const storeDesigners = designers.filter((d) => d.store_id === uploadStoreId);
 
     const reader = new FileReader();
     reader.onload = (evt) => {
       try {
         const data = new Uint8Array(evt.target?.result as ArrayBuffer);
         const workbook = XLSX.read(data, { type: 'array' });
-        const firstSheetName = workbook.SheetNames[0];
-        const worksheet = workbook.Sheets[firstSheetName];
+        const worksheet = workbook.Sheets[workbook.SheetNames[0]];
         const rows: any[] = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+
+        const headers = Array.from(new Set(rows.flatMap((row) => Object.keys(row))));
+        const nameKey = findColumn(headers, NAME_COLUMNS);
+        const msgKey = findColumn(headers, MESSAGE_COLUMNS, NOT_A_VALUE_COLUMN);
+        const spendKey = findColumn(headers, SPEND_COLUMNS, NOT_A_VALUE_COLUMN);
+
+        setParsedPreview([]);
+        setIgnoredCount(0);
+        setAmbiguousAds([]);
+
+        const missing = [!nameKey && '廣告名稱', !msgKey && '私訊數', !spendKey && '花費金額'].filter(Boolean);
+        if (!nameKey || !msgKey || !spendKey) {
+          showToast(`報表缺少欄位：${missing.join('、')}`, 'error');
+          return;
+        }
 
         const summaryMap: Record<
           string,
-          { designerId: string | null; designer: string; messages: number; spendPreTax: number; spendAfterTax: number }
+          { designerId: string; storeId: string; designer: string; messages: number; spendPreTax: number; spendAfterTax: number }
         > = {};
-        storeDesigners.forEach((d) => {
-          summaryMap[d.display_name] = {
+        let ignored = 0;
+        const ambiguous: string[] = [];
+
+        rows.forEach((row) => {
+          const adTitle = String(row[nameKey] || '').trim();
+          if (!adTitle || /^(總計|合計|Total)/i.test(adTitle)) return;
+
+          const msgs = toNumber(row[msgKey]);
+          const spend = toNumber(row[spendKey]);
+          if (msgs === 0 && spend === 0) return;
+
+          const matches = matchDesigners(adTitle, designers, stores);
+          if (matches.length === 0) {
+            ignored++;
+            return;
+          }
+          if (matches.length > 1) {
+            ambiguous.push(adTitle);
+            return;
+          }
+
+          const d = matches[0];
+          const item = (summaryMap[d.id] ||= {
             designerId: d.id,
+            storeId: d.store_id as string,
             designer: d.display_name,
             messages: 0,
             spendPreTax: 0,
             spendAfterTax: 0,
-          };
-        });
-        let unassigned = 0;
-
-        rows.forEach((row) => {
-          const keys = Object.keys(row);
-          const nameKey = keys.find((k) => /行銷活動名稱|廣告名稱|廣告組合|Ad Name|Campaign/i.test(k)) || keys[0];
-          const msgKey = keys.find((k) => /訊息聯繫對象人數|私訊|成果|對話|開始|Results|Messaging/i.test(k));
-          const spendKey = keys.find((k) => /花費金額|花費|金額|支出|Spend|Amount/i.test(k));
-
-          const adTitle = String(row[nameKey] || '').trim();
-          if (!adTitle || /^(總計|合計|Total)/i.test(adTitle)) return;
-
-          const msgs = msgKey ? parseFloat(String(row[msgKey]).replace(/,/g, '')) || 0 : 0;
-          const spend = spendKey ? parseFloat(String(row[spendKey]).replace(/[,$NT]/g, '')) || 0 : 0;
-          if (msgs === 0 && spend === 0) return;
-
-          const matched = storeDesigners.find((d) => adTitle.toLowerCase().includes(d.display_name.toLowerCase()));
-          if (matched) {
-            summaryMap[matched.display_name].messages += msgs;
-            summaryMap[matched.display_name].spendPreTax += spend;
-            summaryMap[matched.display_name].spendAfterTax += spend * 1.05;
-          } else {
-            unassigned++;
-            if (!summaryMap['全店未分類廣告']) {
-              summaryMap['全店未分類廣告'] = {
-                designerId: null,
-                designer: '全店未分類廣告',
-                messages: 0,
-                spendPreTax: 0,
-                spendAfterTax: 0,
-              };
-            }
-            summaryMap['全店未分類廣告'].messages += msgs;
-            summaryMap['全店未分類廣告'].spendPreTax += spend;
-            summaryMap['全店未分類廣告'].spendAfterTax += spend * 1.05;
-          }
+          });
+          item.messages += msgs;
+          item.spendPreTax += spend;
+          item.spendAfterTax += spend * 1.05;
         });
 
-        const resultList = Object.values(summaryMap).filter((item) => item.messages > 0 || item.spendPreTax > 0);
+        const resultList = Object.values(summaryMap);
         setParsedPreview(resultList);
-        setUnmatchedCount(unassigned);
+        setIgnoredCount(ignored);
+        setAmbiguousAds(ambiguous);
+        if (resultList.length === 0) showToast('報表中沒有可歸屬到設計師的廣告', 'error');
       } catch (err) {
         showToast('解析 Excel 失敗，請確認檔案格式', 'error');
       }
@@ -553,10 +603,10 @@ export default function App() {
   };
 
   const confirmAdImport = async () => {
-    if (!uploadMonth || !uploadStoreId || parsedPreview.length === 0) return;
+    if (!uploadMonth || parsedPreview.length === 0) return;
     const rows = parsedPreview.map((item) => ({
-      id: `${uploadMonth}_${uploadPlatform}_${uploadStoreId}_${item.designerId || 'unassigned'}`,
-      store_id: uploadStoreId,
+      id: `${uploadMonth}_${uploadPlatform}_${item.storeId}_${item.designerId}`,
+      store_id: item.storeId,
       designer_id: item.designerId,
       month: uploadMonth,
       platform: uploadPlatform,
@@ -586,7 +636,6 @@ export default function App() {
       店家: storeNameMap[r.store_id] || '',
       消費日期: r.date,
       設計師: r.designer,
-      客戶姓名: r.customer,
       年齡區間: r.age || '',
       客戶屬性: r.type,
       廣告來源: r.source,
@@ -615,7 +664,7 @@ export default function App() {
         廣告私訊數: msgs,
         '廣告花費(稅前)': spendPre,
         '稅後廣告花費(x1.05)': spendAfter,
-        '單則私訊成本(稅後)': msgs > 0 ? Math.round(spendAfter / msgs) : 0,
+        '每次成果成本(稅前)': costPerMessage(spendPre, msgs),
         廣告約客總業績: dRev,
         廣告約客數: dRecs.length,
         '投報率(ROAS)': spendAfter > 0 ? Number((dRev / spendAfter).toFixed(2)) : 0,
@@ -640,7 +689,7 @@ export default function App() {
     setSettingsBusy(true);
     const { data, error } = await supabase
       .from('stores')
-      .insert({ name: newStoreName.trim() })
+      .insert({ name: newStoreName.trim(), ad_sources: adSources })
       .select()
       .single();
     setSettingsBusy(false);
@@ -748,19 +797,19 @@ export default function App() {
 
   const settingsStore = stores.find((s) => s.id === settingsStoreId);
   const settingsStoreDesigners = designers.filter((d) => d.store_id === settingsStoreId);
-  const settingsSources = settingsStore?.ad_sources || DEFAULT_AD_SOURCES;
+  const settingsSources = adSources;
 
-  const saveStoreSources = async (updatedSources: string[]) => {
-    if (!settingsStore) return;
+  const saveSharedSources = async (updatedSources: string[]) => {
     const { error } = await supabase
       .from('stores')
       .update({ ad_sources: updatedSources })
-      .eq('id', settingsStore.id);
+      .in('id', stores.map((s) => s.id));
     if (error) {
       showToast(`更新失敗：${error.message}`, 'error');
-      return;
+      return false;
     }
     await fetchDirectory();
+    return true;
   };
 
   const addSource = async () => {
@@ -768,14 +817,14 @@ export default function App() {
     if (editingSourceIdx !== null) {
       const updated = [...settingsSources];
       updated[editingSourceIdx] = newSourceInput.trim();
-      await saveStoreSources(updated);
+      if (!(await saveSharedSources(updated))) return;
       setEditingSourceIdx(null);
       setNewSourceInput('');
       showToast('已更新廣告來源');
       return;
     }
     if (settingsSources.includes(newSourceInput.trim())) return;
-    await saveStoreSources([...settingsSources, newSourceInput.trim()]);
+    if (!(await saveSharedSources([...settingsSources, newSourceInput.trim()]))) return;
     setNewSourceInput('');
     showToast('已新增廣告來源');
   };
@@ -785,7 +834,7 @@ export default function App() {
       showToast('至少需保留一個來源', 'error');
       return;
     }
-    await saveStoreSources(settingsSources.filter((_, i) => i !== idx));
+    if (!(await saveSharedSources(settingsSources.filter((_, i) => i !== idx)))) return;
     showToast('已移除廣告來源');
   };
 
@@ -832,7 +881,7 @@ export default function App() {
             <div className="w-14 h-14 rounded-2xl bg-[#6b1d2f] text-white flex items-center justify-center mx-auto shadow-lg border border-[#8a223c]/40">
               <i className="ph ph-scissors text-2xl"></i>
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-neutral-100">沙龍廣告約客與消費登錄</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-neutral-100">AD LOG</h1>
             <p className="text-xs text-neutral-400">Quiet Luxury Salon Management System</p>
           </div>
 
@@ -933,7 +982,6 @@ export default function App() {
   const isAdmin = currentUser.role === 'admin';
   const storeNameMap = Object.fromEntries(stores.map((s) => [s.id, s.name]));
   const filterStoreDesigners = designers.filter((d) => filterStoreId === 'all' || d.store_id === filterStoreId);
-  const allFilterSources = Array.from(new Set(stores.flatMap((s) => s.ad_sources)));
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0b0b0b] text-neutral-100 font-sans selection:bg-[#6b1d2f] selection:text-white">
@@ -946,7 +994,7 @@ export default function App() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-base sm:text-lg font-bold text-neutral-100 tracking-tight">沙龍廣告約客與消費登錄</h1>
+                <h1 className="text-base sm:text-lg font-bold text-neutral-100 tracking-tight">AD LOG</h1>
                 <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${isAdmin ? 'bg-amber-950/50 text-amber-300 border-amber-800/50' : 'bg-[#6b1d2f]/20 text-rose-200 border-[#6b1d2f]/40'}`}>
                   {isAdmin ? '👑 總管理員模式' : `✂️ ${currentUser.storeName ? `${currentUser.storeName} · ` : ''}${currentUser.name}`}
                 </span>
@@ -1013,7 +1061,6 @@ export default function App() {
               type="month"
               value={selectedMonth || new Date().toISOString().slice(0, 7)}
               onChange={(e) => setSelectedMonth(e.target.value || new Date().toISOString().slice(0, 7))}
-              style={{ colorScheme: 'dark' }}
               className="px-3 py-1.5 bg-[#6b1d2f] border border-neutral-800 rounded-xl text-sm font-bold text-neutral-100 focus:outline-none focus:border-[#6b1d2f]"
             />
           </div>
@@ -1053,7 +1100,7 @@ export default function App() {
                 className="px-3 py-1.5 bg-[#1a1a1a] border border-neutral-800 rounded-xl text-xs sm:text-sm text-neutral-200 focus:outline-none focus:border-[#6b1d2f]"
               >
                 <option value="all" className="bg-[#141414]">所有廣告來源</option>
-                {allFilterSources.map((s) => <option key={s} value={s} className="bg-[#141414]">{s}</option>)}
+                {adSources.map((s) => <option key={s} value={s} className="bg-[#141414]">{s}</option>)}
               </select>
             </div>
           )}
@@ -1091,7 +1138,7 @@ export default function App() {
               </div>
             </div>
             <div className="text-xl sm:text-2xl lg:text-3xl font-bold text-neutral-100">{totalMessages} <span className="text-sm font-normal text-neutral-400">則</span></div>
-            <div className="text-xs text-neutral-400 mt-1">單則私訊成本: {totalMessages > 0 ? `$${costPerMsg.toLocaleString()} (稅後)` : '尚未結算'}</div>
+            <div className="text-xs text-neutral-400 mt-1">單則私訊成本: {totalMessages > 0 ? `$${costPerMsg.toLocaleString()} (稅前)` : '尚未結算'}</div>
           </div>
 
           <div className="bg-[#141414] p-4 sm:p-5 rounded-2xl border border-neutral-800/80 shadow-xl flex flex-col justify-between relative overflow-hidden">
@@ -1145,7 +1192,6 @@ export default function App() {
                     value={formDate}
                     onChange={(e) => setFormDate(e.target.value)}
                     required
-                    style={{ colorScheme: 'dark' }}
                     className="w-full px-3 py-2.5 bg-[#1a1a1a] border border-neutral-800 rounded-xl text-sm text-neutral-100 focus:outline-none focus:border-[#6b1d2f] transition"
                   />
                 </div>
@@ -1177,29 +1223,16 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-12 gap-3">
-                <div className="col-span-7">
-                  <label className="block text-xs font-semibold text-neutral-300 mb-1">客戶姓名</label>
-                  <input
-                    type="text"
-                    value={formCustomer}
-                    onChange={(e) => setFormCustomer(e.target.value)}
-                    placeholder="例如：林小姐 / @yuyu"
-                    required
-                    className="w-full px-3 py-2.5 bg-[#1a1a1a] border border-neutral-800 rounded-xl text-sm text-neutral-100 focus:outline-none focus:border-[#6b1d2f] transition"
-                  />
-                </div>
-                <div className="col-span-5">
-                  <label className="block text-xs font-semibold text-neutral-300 mb-1">客戶屬性 *</label>
-                  <select
-                    value={formType}
-                    onChange={(e) => setFormType(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-[#1a1a1a] border border-neutral-800 rounded-xl text-sm text-neutral-100 focus:outline-none focus:border-[#6b1d2f] transition"
-                  >
-                    <option value="廣告客" className="bg-[#141414]">✨ 廣告客</option>
-                    <option value="指定回流" className="bg-[#141414]">🔄 指定回流</option>
-                  </select>
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-neutral-300 mb-1">客戶屬性 *</label>
+                <select
+                  value={formType}
+                  onChange={(e) => setFormType(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-[#1a1a1a] border border-neutral-800 rounded-xl text-sm text-neutral-100 focus:outline-none focus:border-[#6b1d2f] transition"
+                >
+                  <option value="廣告客" className="bg-[#141414]">✨ 廣告客</option>
+                  <option value="指定回流" className="bg-[#141414]">🔄 指定回流</option>
+                </select>
               </div>
 
               <div>
@@ -1231,7 +1264,7 @@ export default function App() {
                   required
                   className="w-full px-3 py-2.5 bg-[#1a1a1a] border border-neutral-800 rounded-xl text-sm text-neutral-100 focus:outline-none focus:border-[#6b1d2f] transition"
                 >
-                  {activeAdSources.map((s) => <option key={s} value={s} className="bg-[#141414]">{s}</option>)}
+                  {adSources.map((s) => <option key={s} value={s} className="bg-[#141414]">{s}</option>)}
                 </select>
               </div>
 
@@ -1333,7 +1366,7 @@ export default function App() {
                     <tr className="bg-[#191919] text-neutral-400 text-xs border-b border-neutral-800">
                       <th className="py-3 px-4 font-semibold">設計師</th>
                       <th className="py-3 px-4 font-semibold text-right">廣告私訊數</th>
-                      <th className="py-3 px-4 font-semibold text-right">私訊成本</th>
+                      <th className="py-3 px-4 font-semibold text-right">私訊成本 (稅前)</th>
                       <th className="py-3 px-4 font-semibold text-right">稅後廣告費 (×1.05)</th>
                       <th className="py-3 px-4 font-semibold text-right">廣告約客業績</th>
                       <th className="py-3 px-4 font-semibold text-right">廣告約客數</th>
@@ -1364,7 +1397,8 @@ export default function App() {
                         const msgs = metrics.reduce((sum, m) => sum + (Number(m.messages) || 0), 0);
                         const spendAfter = Math.round(metrics.reduce((sum, m) => sum + (Number(m.spendAfterTax) || 0), 0));
 
-                        const costMsg = msgs > 0 ? `$${Math.round(spendAfter / msgs)}` : '-';
+                        const spendPre = metrics.reduce((sum, m) => sum + (Number(m.spendPreTax) || 0), 0);
+                        const costMsg = msgs > 0 ? `$${costPerMessage(spendPre, msgs)}` : '-';
                         const convRate = msgs > 0 ? `${((dRecs.length / msgs) * 100).toFixed(1)}%` : '-';
                         const roasVal = spendAfter > 0 ? `${(dRev / spendAfter).toFixed(2)}x` : '-';
                         const roasColor = spendAfter > 0 && dRev / spendAfter >= 3 ? 'text-emerald-400 font-bold' : 'text-rose-300 font-bold';
@@ -1471,33 +1505,47 @@ export default function App() {
             {/* Consumption Records Table */}
             <div className="bg-[#141414] rounded-2xl border border-neutral-800/80 shadow-xl overflow-hidden">
               <div className="px-5 py-4 bg-[#1b1b1b] border-b border-neutral-800 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isRecordsOpen) setSearchQuery('');
+                    setIsRecordsOpen(!isRecordsOpen);
+                  }}
+                  aria-expanded={isRecordsOpen}
+                  className="flex items-center gap-2 py-1 text-left"
+                >
+                  <i className={`ph ${isRecordsOpen ? 'ph-caret-down' : 'ph-caret-right'} text-neutral-400`}></i>
                   <h3 className="font-bold text-neutral-100 text-base">
                     {isAdmin ? '消費登錄明細表' : `${currentUser.name} 的消費登錄明細`}
                   </h3>
                   <span className="text-xs font-semibold bg-[#1a1a1a] border border-neutral-800 text-neutral-300 px-2.5 py-0.5 rounded-full">
                     {filteredRecords.length} 筆
                   </span>
-                </div>
+                  <span className="text-xs text-neutral-400">{isRecordsOpen ? '收合' : '點按展開'}</span>
+                </button>
+                {isRecordsOpen && (
                 <div className="relative w-full sm:w-56">
                   <i className="ph ph-magnifying-glass absolute left-3 top-2.5 text-neutral-500"></i>
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="搜尋客戶、項目或備註..."
+                    placeholder="搜尋項目或備註..."
                     className="w-full pl-9 pr-3 py-1.5 bg-[#1a1a1a] border border-neutral-800 rounded-xl text-xs text-neutral-100 focus:outline-none focus:border-[#6b1d2f]"
                   />
                 </div>
+                )}
               </div>
 
+              {isRecordsOpen && (
+              <>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-[#191919] text-neutral-400 text-xs uppercase tracking-wider border-b border-neutral-800">
                       <th className="py-3 px-4 font-semibold">日期</th>
                       {isAdmin && <th className="py-3 px-4 font-semibold">店家 / 設計師</th>}
-                      <th className="py-3 px-4 font-semibold">客戶 / 年齡 / 屬性</th>
+                      <th className="py-3 px-4 font-semibold">年齡 / 屬性</th>
                       <th className="py-3 px-4 font-semibold">廣告來源</th>
                       <th className="py-3 px-4 font-semibold">消費項目</th>
                       <th className="py-3 px-4 font-semibold text-right">實收金額</th>
@@ -1523,8 +1571,7 @@ export default function App() {
                             </td>
                           )}
                           <td className="py-3.5 px-4">
-                            <div className="font-bold text-neutral-100 text-sm">{r.customer}</div>
-                            <div className="flex items-center gap-1.5 mt-1">
+                            <div className="flex items-center gap-1.5">
                               <span className="text-[11px] px-1.5 py-0.5 rounded bg-[#1f1f1f] text-neutral-300 border border-neutral-800 font-medium">{r.age || '未填'}</span>
                               <span className={`text-[11px] px-1.5 py-0.5 rounded border ${typeBadge}`}>{r.type}</span>
                             </div>
@@ -1560,6 +1607,8 @@ export default function App() {
                   <p className="text-neutral-500 text-xs mt-1">請從左側表單新增消費登錄，數據將即時同步至 Supabase。</p>
                 </div>
               )}
+              </>
+              )}
             </div>
           </section>
         </div>
@@ -1576,7 +1625,7 @@ export default function App() {
                 <i className="ph ph-file-xls text-2xl text-rose-400"></i>
                 <div>
                   <h3 className="font-bold text-base text-neutral-100">上傳每月廣告數據報表 (.xlsx)</h3>
-                  <p className="text-xs text-neutral-400">自動抓取廣告名稱中的設計師關鍵字，計算稅後金額 (×1.05) 與 ROAS</p>
+                  <p className="text-xs text-neutral-400">依廣告名稱中的設計師名稱自動歸到所屬分店，計算稅後金額 (×1.05) 與 ROAS</p>
                 </div>
               </div>
               <button onClick={() => setIsAdUploadOpen(false)} className="text-neutral-400 hover:text-white transition">
@@ -1585,24 +1634,9 @@ export default function App() {
             </div>
 
             <div className="p-6 space-y-5 overflow-y-auto flex-1">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-neutral-300 mb-1.5">1. 歸屬店家 *</label>
-                  <select
-                    value={uploadStoreId}
-                    onChange={(e) => {
-                      setUploadStoreId(e.target.value);
-                      setParsedPreview([]);
-                    }}
-                    className="w-full px-3 py-2.5 bg-[#1a1a1a] border border-neutral-800 rounded-xl text-sm font-bold text-neutral-100 focus:outline-none focus:border-[#6b1d2f]"
-                  >
-                    {stores.map((s) => (
-                      <option key={s.id} value={s.id} className="bg-[#141414]">{s.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-neutral-300 mb-1.5">2. 廣告平台 *</label>
+                  <label className="block text-xs font-bold text-neutral-300 mb-1.5">1. 廣告平台 *</label>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -1621,19 +1655,18 @@ export default function App() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-neutral-300 mb-1.5">3. 歸屬月份 *</label>
+                  <label className="block text-xs font-bold text-neutral-300 mb-1.5">2. 歸屬月份 *</label>
                   <input
                     type="month"
                     value={uploadMonth}
                     onChange={(e) => setUploadMonth(e.target.value)}
-                    style={{ colorScheme: 'dark' }}
                     className="w-full px-3.5 py-2.5 bg-[#1a1a1a] border border-neutral-800 rounded-xl text-sm font-bold text-neutral-100 focus:outline-none focus:border-[#6b1d2f]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-neutral-300 mb-1.5">4. 選擇廣告報表 (.xlsx) *</label>
+                <label className="block text-xs font-bold text-neutral-300 mb-1.5">3. 選擇廣告報表 (.xlsx) *</label>
                 <input
                   type="file"
                   accept=".xlsx, .xls"
@@ -1642,6 +1675,13 @@ export default function App() {
                 />
               </div>
 
+              {ambiguousAds.length > 0 && (
+                <div className="text-xs bg-amber-950/60 border border-amber-900/60 text-amber-300 p-3 rounded-xl">
+                  以下廣告對到多位設計師，未計入。請在廣告名稱加上分店名稱，或只保留一位設計師名稱：
+                  {ambiguousAds.map((title, i) => <div key={i} className="mt-1 break-all">{title}</div>)}
+                </div>
+              )}
+
               {parsedPreview.length > 0 && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
@@ -1649,10 +1689,8 @@ export default function App() {
                       <i className="ph ph-check-circle text-emerald-400 text-lg"></i>
                       解析結果預覽 (已自動 ×1.05 營業稅)
                     </h4>
-                    {unmatchedCount > 0 && (
-                      <span className="text-xs bg-amber-950/60 border border-amber-900/60 text-amber-300 px-2.5 py-0.5 rounded-full font-medium">
-                        ⚠️ 有 {unmatchedCount} 列未含設計師名字，已歸入「全店未分類廣告」
-                      </span>
+                    {ignoredCount > 0 && (
+                      <span className="text-xs text-neutral-400">已忽略 {ignoredCount} 列未含設計師名稱</span>
                     )}
                   </div>
 
@@ -1664,16 +1702,19 @@ export default function App() {
                           <th className="py-2.5 px-3 font-bold text-right">廣告私訊數</th>
                           <th className="py-2.5 px-3 font-bold text-right">稅前花費</th>
                           <th className="py-2.5 px-3 font-bold text-right text-rose-300">稅後花費 (×1.05)</th>
-                          <th className="py-2.5 px-3 font-bold text-right">平均私訊成本</th>
+                          <th className="py-2.5 px-3 font-bold text-right">私訊成本 (稅前)</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-neutral-800 text-neutral-200">
                         {parsedPreview.map((item, i) => {
                           const afterTax = Math.round(item.spendAfterTax);
-                          const cpm = item.messages > 0 ? `$${Math.round(afterTax / item.messages)}` : '-';
+                          const cpm = item.messages > 0 ? `$${costPerMessage(item.spendPreTax, item.messages)}` : '-';
                           return (
                             <tr key={i} className="hover:bg-neutral-900/60">
-                              <td className="py-2.5 px-3 font-bold text-neutral-100">{item.designer}</td>
+                              <td className="py-2.5 px-3 font-bold text-neutral-100">
+                                <div className="text-[11px] font-normal text-neutral-400">{storeNameMap[item.storeId] || ''}</div>
+                                {item.designer}
+                              </td>
                               <td className="py-2.5 px-3 text-right">{item.messages} 則</td>
                               <td className="py-2.5 px-3 text-right text-neutral-400">${Math.round(item.spendPreTax).toLocaleString()}</td>
                               <td className="py-2.5 px-3 text-right font-bold text-rose-300">${afterTax.toLocaleString()}</td>
@@ -1848,7 +1889,7 @@ export default function App() {
               {/* Ad sources */}
               <div>
                 <label className="block text-sm font-bold text-neutral-200 mb-2">
-                  {editingSourceIdx !== null ? `編輯廣告來源：${settingsSources[editingSourceIdx]}` : `「${settingsStore?.name || ''}」廣告約客來源選項`}
+                  {editingSourceIdx !== null ? `編輯廣告來源：${settingsSources[editingSourceIdx]}` : '廣告約客來源選項（所有分店共用）'}
                 </label>
                 <div className="flex gap-2 mb-3">
                   <input
